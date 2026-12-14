@@ -10,7 +10,7 @@ export const TDIV = [0.2e-6, 0.5e-6, 1e-6, 2e-6, 5e-6, 10e-6, 20e-6, 50e-6, 0.1e
 // ── instrument front-panel specs (u,v in 0..1 of the front face) ──
 export type CtlKind = 'knob' | 'bigknob' | 'button' | 'bnc' | 'screen' | 'jack';
 export type Ctl = { id: string; kind: CtlKind; u: number; v: number; label?: string; sub?: string; color?: string; ring?: string; w?: number; h?: number };
-export type InstSpec = { id: 'scope' | 'fg'; pos: [number, number, number]; rotY: number; tilt: number; size: [number, number, number]; controls: Ctl[] };
+export type InstSpec = { id: 'scope' | 'fg' | 'rps'; pos: [number, number, number]; rotY: number; tilt: number; size: [number, number, number]; controls: Ctl[] };
 
 const CREAM = '#ece8dc';
 
@@ -74,6 +74,26 @@ export const FG: InstSpec = {
     { id: 'fg.btn.menu', kind: 'button', u: 0.69, v: 0.68, label: 'Menu', color: '#6b2f8f' },
   ],
 };
+
+export const RPS: InstSpec = {
+  id: 'rps',
+  pos: [6.7, 0.72, -2.6],
+  rotY: -0.3,
+  tilt: -0.08,
+  size: [2.8, 1.25, 2.3],
+  controls: [
+    { id: 'rps.btn.power', kind: 'button', u: 0.08, v: 0.3, color: '#f29a1c', w: 0.05, h: 0.12, label: 'Power' },
+    { id: 'rps.lcd', kind: 'screen', u: 0.4, v: 0.3, w: 0.46, h: 0.3 },
+    { id: 'rps.knob.a', kind: 'knob', u: 0.27, v: 0.74, label: 'Voltage A', sub: '0–30 V' },
+    { id: 'rps.knob.b', kind: 'knob', u: 0.53, v: 0.74, label: 'Voltage B', sub: '0–30 V' },
+    { id: 'rps.jack.a+', kind: 'jack', u: 0.76, v: 0.5, color: '#c62828', label: 'A +' },
+    { id: 'rps.jack.a-', kind: 'jack', u: 0.9, v: 0.5, color: '#1b1b1b', label: 'A −' },
+    { id: 'rps.jack.b+', kind: 'jack', u: 0.76, v: 0.82, color: '#c62828', label: 'B +' },
+    { id: 'rps.jack.b-', kind: 'jack', u: 0.9, v: 0.82, color: '#1b1b1b', label: 'B −' },
+  ],
+};
+/** ammeter: a small panel meter lying on the bench */
+export const AM = { center: new THREE.Vector3(-6.6, 0, 0.9), size: [1.3, 0.55, 1.05] as [number, number, number] };
 
 export function instMatrix(s: InstSpec) {
   const m = new THREE.Matrix4();
@@ -145,7 +165,17 @@ export const DMM_MODE_LABEL: Record<DmmMode, string> = { OFF: 'OFF', DCV: 'V⎓'
 export const DMM_DIAL = dmmXZ(0.5, 0.57);
 export const DMM_JACK = { com: dmmXZ(0.3, 0.9), v: dmmXZ(0.7, 0.9) };
 
+const rpsJack = (id: string) => {
+  const c = RPS.controls.find((x) => x.id === id)!;
+  return ctlLocal(RPS, c, 0.06).applyMatrix4(instMatrix(RPS));
+};
 export const CLIPS: Record<string, { pos: THREE.Vector3; color: string; from: string; label: string; fromPos?: THREE.Vector3 }> = {
+  'rps.a+': { pos: new THREE.Vector3(5.45, 0.05, -0.75), color: '#c62828', from: 'rps', fromPos: rpsJack('rps.jack.a+'), label: 'Power supply A + (red clip)' },
+  'rps.a-': { pos: new THREE.Vector3(5.85, 0.05, -0.68), color: '#1b1b1b', from: 'rps', fromPos: rpsJack('rps.jack.a-'), label: 'Power supply A − (black clip)' },
+  'rps.b+': { pos: new THREE.Vector3(6.6, 0.05, -0.85), color: '#c62828', from: 'rps', fromPos: rpsJack('rps.jack.b+'), label: 'Power supply B + (red clip)' },
+  'rps.b-': { pos: new THREE.Vector3(7.0, 0.05, -0.8), color: '#1b1b1b', from: 'rps', fromPos: rpsJack('rps.jack.b-'), label: 'Power supply B − (black clip)' },
+  'am.+': { pos: new THREE.Vector3(-6.85, 0.05, 2.05), color: '#c62828', from: 'am', fromPos: new THREE.Vector3(-6.85, 0.6, 1.23), label: 'Ammeter + (red clip)' },
+  'am.-': { pos: new THREE.Vector3(-6.35, 0.05, 2.15), color: '#1b1b1b', from: 'am', fromPos: new THREE.Vector3(-6.35, 0.6, 1.23), label: 'Ammeter − (black clip)' },
   'dmm.v': { pos: new THREE.Vector3(-2.75, 0.05, 2.85), color: '#c62828', from: 'dmm', fromPos: DMM_JACK.v, label: 'Multimeter red lead (VΩ)' },
   'dmm.com': { pos: new THREE.Vector3(-2.75, 0.05, 3.35), color: '#1b1b1b', from: 'dmm', fromPos: DMM_JACK.com, label: 'Multimeter black lead (COM)' },
   'fg.out': { pos: new THREE.Vector3(2.75, 0.05, -0.55), color: '#c62828', from: 'fg.bnc.out', label: 'FG output (red clip)' },
@@ -201,12 +231,13 @@ export function targetPos(id: string, comps: ComponentDef[]): THREE.Vector3 | nu
       const a = nodePos(icPin(c, 1))!, b = nodePos(icPin(c, 8))!;
       return a.add(b).multiplyScalar(0.5).setY(c.socket ? 0.45 : 0.3);
     }
-    const a = nodePos(c.a)!, b = nodePos(c.b)!;
+    const ls = 'a' in c ? [c.a, c.b] : c.kind === 'Q' ? [c.e, c.c] : [c.s, c.d];
+    const a = nodePos(ls[0])!, b = nodePos(ls[1])!;
     return a.add(b).multiplyScalar(0.5).setY(0.3);
   }
   if (id.startsWith('tr.swbtn')) return SWITCH_POS(Number(id.slice(8)));
   if (id === 'dmm.dial') return DMM_DIAL.clone();
-  for (const s of [SCOPE, FG]) {
+  for (const s of [SCOPE, FG, RPS]) {
     const c = s.controls.find((x) => x.id === id);
     if (c) return ctlLocal(s, c, 0.06).applyMatrix4(instMatrix(s));
   }

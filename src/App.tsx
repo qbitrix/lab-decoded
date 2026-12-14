@@ -14,6 +14,7 @@ import { GuideBuddy, FinishCard } from './ui/Ohmi';
 import { ComponentsPanel, Inspector, Toolbar } from './ui/Workbench';
 import { drag, setOrbit } from './lab/drag';
 import { QuizModal } from './ui/Quiz';
+import { partLabel } from './lab/parts';
 import { dmmRead } from './lab/sim/dmm';
 import { DMM_MODE_LABEL } from './lab/layout';
 import type { Passive } from './lab/types';
@@ -71,7 +72,7 @@ function hoverText(h: string | null): string | null {
   if (h.startsWith('comp:')) {
     const c = s.comps.find((x) => x.id === h.slice(5));
     if (!c) return null;
-    return c.kind === 'IC' ? `${c.id}: ${c.part} — ${IC_NAME[c.part]} · click for pinout` : `${c.id} = ${eng(c.value, c.kind === 'R' ? 'Ω' : c.kind === 'C' ? 'F' : 'H')}${c.adjustable ? ' · click to change value' : ''}`;
+    return `${c.id}: ${partLabel(c)} · ${c.kind === 'IC' ? 'click for pinout' : 'drag to move, click to edit'}`;
   }
   if (h.startsWith('wire:')) {
     const w = s.wires.find((x) => x.id === h.slice(5));

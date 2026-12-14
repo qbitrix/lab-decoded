@@ -1,4 +1,5 @@
 import { useLab, sim } from './store';
+import { leads, partLabel, LEAD_NAMES } from './parts';
 import { nodeLabel, TDIV, VDIV, IC_NAME, FG_RANGE_LABEL } from './layout';
 import { buildNets } from './sim/netlist';
 import { AnalogModel, fgFreq, fgVpp, mag, arg } from './sim/analog';
@@ -27,10 +28,10 @@ export function generateRecord(s: State): Record_ {
   const e = s.exp;
   const sec: Record_['sections'] = [];
   sec.push({ h: 'Aim', body: e.aim });
-  const comp = s.comps.map((c) => (c.kind === 'IC' ? `IC ${c.part} — ${IC_NAME[c.part]} (${c.id})` : `${c.kind === 'R' ? 'Resistor' : c.kind === 'C' ? 'Capacitor' : 'Inductor'} ${c.id} = ${eng(c.value, c.kind === 'R' ? 'Ω' : c.kind === 'C' ? 'F' : 'H')}`));
+  const comp = s.comps.map((c) => (c.kind !== 'R' && c.kind !== 'C' && c.kind !== 'L' ? `${partLabel(c)} (${c.id})` : `${c.kind === 'R' ? 'Resistor' : c.kind === 'C' ? 'Capacitor' : 'Inductor'} ${c.id} = ${eng(c.value, c.kind === 'R' ? 'Ω' : c.kind === 'C' ? 'F' : 'H')}`));
   sec.push({ h: 'Apparatus', body: [...e.apparatus.filter((a) => !/^(Resistor|Capacitor|IC )/.test(a)), ...comp].map((x) => `- ${x}`).join('\n') });
   const conn = [
-    ...s.comps.map((c) => (c.kind === 'IC' ? (c.socket ? `- ${c.id} (${c.part}) inserted in IC socket ${c.socket} of the trainer (notch up, pin 1 top-left)` : `- ${c.id} (${c.part}) placed across the centre channel, pin 1 at hole ${c.pin1!.split(':').slice(1).join('')}`) : `- ${c.id} from ${nodeLabel(c.a)} to ${nodeLabel(c.b)}`)),
+    ...s.comps.map((c) => (c.kind === 'IC' ? (c.socket ? `- ${c.id} (${c.part}) inserted in IC socket ${c.socket} of the trainer (notch up, pin 1 top-left)` : `- ${c.id} (${c.part}) placed across the centre channel, pin 1 at hole ${c.pin1!.split(':').slice(1).join('')}`) : `- ${c.id} (${partLabel(c)}): ${leads(c).map((n, i) => `${LEAD_NAMES[c.kind]?.[i] ?? (i ? 'b' : 'a')} → ${nodeLabel(n)}`).join(', ')}`)),
     ...s.wires.map((w) => `- ${nodeLabel(w.a)} → ${nodeLabel(w.b)}`),
   ];
   sec.push({ h: 'Circuit / Connections', body: conn.length ? conn.join('\n') : '- (no wiring yet)' });

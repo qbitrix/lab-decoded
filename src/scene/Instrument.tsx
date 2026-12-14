@@ -23,6 +23,8 @@ export function knobNorm(id: string, s = useLab.getState()): number {
     case 'fg.knob.amp': return fg.amp;
     case 'fg.knob.offset': return (fg.offset + 1) / 2;
     case 'fg.knob.duty': return (fg.duty - 0.1) / 0.8;
+    case 'rps.knob.a': return s.rps.a / 30;
+    case 'rps.knob.b': return s.rps.b / 30;
   }
   return 0.5;
 }
@@ -42,6 +44,7 @@ export function isPressed(id: string, s = useLab.getState()): boolean {
     'scope.btn.ch1gnd': sc.ch1.coupling === 'GND',
     'scope.btn.ch2gnd': sc.ch2.coupling === 'GND',
     'fg.btn.power': fg.power,
+    'rps.btn.power': s.rps.on,
   };
   return !!m[id];
 }
@@ -169,6 +172,20 @@ export function Instrument({ spec, screens }: { spec: InstSpec; screens: Record<
         if (c.kind === 'knob' || c.kind === 'bigknob') return <Knob key={c.id} c={c} spec={spec} />;
         if (c.kind === 'button') return <Button key={c.id} c={c} spec={spec} />;
         if (c.kind === 'bnc') return <Bnc key={c.id} c={c} spec={spec} />;
+        if (c.kind === 'jack') {
+          const p = ctlLocal(spec, c, 0);
+          return (
+            <group key={c.id} position={p}>
+              <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0, 0.04]}>
+                <cylinderGeometry args={[0.06, 0.07, 0.08, 20]} />
+                <meshStandardMaterial color={c.color} roughness={0.4} />
+              </mesh>
+              <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0, 0.085]} material={metal}>
+                <cylinderGeometry args={[0.025, 0.025, 0.02, 12]} />
+              </mesh>
+            </group>
+          );
+        }
         if (c.kind === 'screen') {
           const tex = screens[c.id];
           const p = ctlLocal(spec, c, 0.006);

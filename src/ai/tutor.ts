@@ -4,6 +4,7 @@ import { fgFreq, fgVpp, fgOffset } from '../lab/sim/analog';
 import { eng, rcCutoff } from '../lab/sim/calcs';
 import type { Condition } from '../lab/types';
 import { dmmRead } from '../lab/sim/dmm';
+import { leads, partLabel, LEAD_NAMES } from '../lab/parts';
 
 type State = ReturnType<typeof useLab.getState>;
 
@@ -27,7 +28,7 @@ export function describeState(s: State): string {
   const lines: string[] = [];
   lines.push(`Experiment: ${s.exp.title} (${s.exp.category}).`);
   lines.push(`Current step ${s.stepIdx + 1}/${s.exp.steps.length}: ${step.title} — ${step.instruction}`);
-  lines.push(`Components: ${s.comps.map((c) => (c.kind === 'IC' ? `${c.id}=IC ${c.part} (${c.socket ? `in trainer IC socket ${c.socket}` : `pin1 at ${c.pin1}`})` : `${c.id}=${eng(c.value, c.kind === 'R' ? 'Ω' : c.kind === 'C' ? 'F' : 'H')} between ${c.a} and ${c.b}`)).join('; ')}.`);
+  lines.push(`Components: ${s.comps.map((c) => (c.kind === 'IC' ? `${c.id}=IC ${c.part} (${c.socket ? `in trainer IC socket ${c.socket}` : `pin1 at ${c.pin1}`})` : `${c.id}=${partLabel(c)} on ${leads(c).join(', ')}`)).join('; ')}.`);
   lines.push(`Wires: ${s.wires.length ? s.wires.map((w) => `${nodeLabel(w.a)} ↔ ${nodeLabel(w.b)}`).join('; ') : 'none'}.`);
   if (s.exp.category === 'Analog') {
     lines.push(`Function generator: ${s.fg.power ? 'on' : 'OFF'}, ${s.fg.waveform}, ${eng(fgFreq(s.fg), 'Hz')} (range ${FG_RANGE_LABEL[s.fg.rangeIdx]}), ${fgVpp(s.fg).toFixed(2)} Vpp after ${s.fg.atten} dB atten, offset ${fgOffset(s.fg).toFixed(2)} V.`);
@@ -52,11 +53,18 @@ export function describeState(s: State): string {
 function condText(c: Condition, s: State): string {
   if ('connect' in c) return `${nodeLabel(c.connect[0])} is not yet connected to ${nodeLabel(c.connect[1])}`;
   if ('setting' in c) {
-    const names: Record<string, string> = { 'fg.waveform': 'generator waveform', 'fg.freq': 'generator frequency', 'fg.vpp': 'output amplitude', 'fg.atten': 'ATTEN', 'scope.ch1.coupling': 'CH1 coupling', 'scope.ch2.coupling': 'CH2 coupling', 'scope.autoLevel': 'Auto Level', 'scope.timeDiv': 'Time/Div', 'scope.ch1.vdiv': 'CH1 Volts/Div', 'scope.dual': 'Dual mode' };
+    const names: Record<string, string> = { 'fg.waveform': 'generator waveform', 'fg.freq': 'generator frequency', 'fg.vpp': 'output amplitude', 'fg.atten': 'ATTEN', 'scope.ch1.coupling': 'CH1 coupling', 'scope.ch2.coupling': 'CH2 coupling', 'scope.autoLevel': 'Auto Level', 'scope.timeDiv': 'Time/Div', 'scope.ch1.vdiv': 'CH1 Volts/Div', 'scope.dual': 'Dual mode', 'rps.a': 'power supply A', 'rps.b': 'power supply B', 'rps.on': 'power supply', 'dmm.mode': 'multimeter dial', 'scope.xy': 'XY mode' };
     const n = names[c.setting] ?? c.setting;
     if (c.eq !== undefined) return `${n} should be ${c.eq === true ? 'ON' : c.eq === false ? 'OFF' : c.eq}`;
-    const fmt = (x: number) => (c.setting.includes('freq') ? eng(x, 'Hz') : c.setting.includes('timeDiv') ? eng(x, 's') : x);
+    const fmt = (x: number) => (c.setting.startsWith('rps.') ? `${x} V` : c.setting.includes('freq') ? eng(x, 'Hz') : c.setting.includes('timeDiv') ? eng(x, 's') : x);
     return `${n} should be between ${fmt(c.min ?? -Infinity)} and ${fmt(c.max ?? Infinity)}`;
+  }
+  if ('not' in c) return c.text ?? 'undo the connection described in this step';
+  if ('has' in c) {
+    const what = c.has.part ? partLabel({ kind: c.has.kind, part: c.has.part } as any) : c.has.kind === 'D' ? 'a diode' : c.has.kind === 'Q' ? 'a transistor' : c.has.kind === 'M' ? 'a MOSFET' : 'the part';
+    const names = (LEAD_NAMES as any)[c.has.kind] as string[] | undefined;
+    const where = c.has.leads.map((n, i) => `${names?.[i] ?? `lead ${i + 1}`} on ${nodeLabel(n)}`).join(', ');
+    return where ? `${what} should sit with ${where}` : `place ${what} on the breadboard`;
   }
   if ('recorded' in c) return `record at least ${c.recorded} reading(s) — you have ${s.observations.length}`;
   if ('manual' in c) return 'press “Mark done” when you have finished this step';

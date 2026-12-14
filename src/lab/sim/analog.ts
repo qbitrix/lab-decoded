@@ -134,12 +134,13 @@ export function sigStats(s: Sig) {
 
 /** Caches solves for one circuit + generator state. */
 export class AnalogModel {
+  mode = 'linear' as const;
   spec;
   passives: Passive[];
   cache = new Map<number, Map<string, Cx>>();
   constructor(public nets: Nets, comps: ComponentDef[], public fg: FGState) {
     this.spec = fgSpectrum(fg);
-    this.passives = comps.filter((c): c is Passive => c.kind !== 'IC');
+    this.passives = comps.filter((c): c is Passive => c.kind === 'R' || c.kind === 'C' || c.kind === 'L');
   }
   volt(net: string, f: number): Cx {
     const key = Math.round(f * 1000) / 1000;

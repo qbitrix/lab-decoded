@@ -8,6 +8,8 @@
  *  rail:<T|B><+|->:<i>   power rail hole, i 1-25
  *  fg.out / fg.gnd       function generator red / black clip
  *  dmm.v / dmm.com       multimeter red (VΩ) / black (COM) leads
+ *  rps.a+ / rps.a- / rps.b+ / rps.b-   dual DC power supply output clips (floating)
+ *  am.+ / am.-           ammeter (0–100 mA) clips
  *  scope.ch1 / scope.ch1.gnd / scope.ch2 / scope.ch2.gnd   probe tip / ground clip
  *  tr.5v / tr.gnd / tr.sw1..8 / tr.led1..8 / tr.bcd1..4   digital trainer banana sockets
  *  zif:<socket 1-4>:<pin 1-14>                          trainer IC-socket pin sockets
@@ -28,17 +30,34 @@ export type ICPart = '7400' | '7402' | '7404' | '7408' | '7432' | '7486';
 /** An IC sits either in a trainer ZIF socket (socket 1-4) or on the breadboard (pin1 = row-f hole). */
 export type IC = { id: string; kind: 'IC'; part: ICPart; socket?: number; pin1?: NodeId };
 
-export type ComponentDef = Passive | IC;
+export type DiodePart = '1N4007' | 'BY127' | 'LED-red' | 'LED-white' | 'LED-blue' | 'Z4.7' | 'Z6.2';
+/** diode / LED / Zener: a = anode, b = cathode (band) */
+export type DiodeC = { id: string; kind: 'D'; part: DiodePart; a: NodeId; b: NodeId };
+export type BjtPart = 'BC107' | 'SL100' | 'SK100';
+/** transistor: leads are placed E-B-C left to right */
+export type BjtC = { id: string; kind: 'Q'; part: BjtPart; e: NodeId; b: NodeId; c: NodeId };
+export type MosPart = 'NMOS' | 'NMOS-IC';
+/** MOSFET: leads are placed S-G-D left to right */
+export type MosC = { id: string; kind: 'M'; part: MosPart; s: NodeId; g: NodeId; d: NodeId };
+/** quartz crystal, value = series-resonant frequency in Hz */
+export type XtalC = { id: string; kind: 'X'; value: number; a: NodeId; b: NodeId };
+
+export type ComponentDef = Passive | IC | DiodeC | BjtC | MosC | XtalC;
+export type TwoLead = Passive | DiodeC | XtalC;
 
 export type Condition =
   | { connect: [NodeId, NodeId] }
   | { setting: string; eq?: string | number | boolean; min?: number; max?: number }
   | { recorded: number }
+  /** a part of this kind whose first/second lead (anode→cathode, a→b, E/B/C…) sits on the nets of these nodes */
+  | { has: { kind: ComponentDef['kind']; leads: NodeId[]; part?: string } }
   | { all: Condition[] }
   | { any: Condition[] }
+  /** true when the inner condition is false — e.g. a clip that must be removed. `text` explains it to the tutor */
+  | { not: Condition; text?: string }
   | { manual: true };
 
-export type ViewName = 'bench' | 'scope' | 'fg' | 'breadboard' | 'trainer' | 'dmm';
+export type ViewName = 'bench' | 'scope' | 'fg' | 'breadboard' | 'trainer' | 'dmm' | 'rps';
 
 export type Step = {
   id: string;
@@ -71,7 +90,26 @@ export type ExperimentDef = {
   components: ComponentDef[];
   steps: Step[];
   /** analog: nodes used for the analysis drawer (vin, vout, gnd) */
-  analysis?: { vin: NodeId; vout: NodeId; gnd?: NodeId; theory?: 'rc-lowpass' | 'rc-highpass' | 'none' };
+  analysis?: {
+    vin?: NodeId;
+    vout?: NodeId;
+    gnd?: NodeId;
+    theory?: 'rc-lowpass' | 'rc-highpass' | 'none';
+    /** which analysis tabs to show (default: response + transfer) */
+    tabs?: ('response' | 'transfer' | 'iv' | 'waves')[];
+    /** a free-running oscillator: simulate it without the generator */
+    osc?: boolean;
+    fMin?: number;
+    fMax?: number;
+    /** DC sweeps for characteristic curves: sweep a supply (or a part value) and plot two measurements */
+    iv?: IVSpec[];
+    /** nodes to plot together over one period (e.g. phase-shift taps, input vs output) */
+    waves?: { node: NodeId; label: string }[];
+    /** theoretical numbers shown beside the plots */
+    expect?: { label: string; value: string }[];
+  };
+  /** columns stored by "Record reading" — keys from the measurement registry (see lab/measure.ts) */
+  record?: { key: string; label: string }[];
   /** digital: which trainer switches are inputs, which LEDs are outputs, expected logic */
   digital?: {
     inputs: { node: NodeId; label: string }[];
@@ -79,12 +117,25 @@ export type ExperimentDef = {
   };
   /** component-selection helper (see calcs.ts registry) */
   design?: { calc: 'rc-cutoff' | 'led-resistor'; params: Record<string, number> };
-  initial?: { fg?: Partial<FGState>; scope?: Partial<ScopeState> };
+  /** starting instrument settings; `wires` are breadboard jumpers that are part of the pre-built board */
+  initial?: { fg?: Partial<FGState>; scope?: Partial<ScopeState>; rps?: Partial<RPSState>; wires?: WireDef[] };
+  /** groups experiments in the library, e.g. "AEC Lab — BMSCE 26EC3IPAEC" */
+  group?: string;
   /** Virtual-Labs-style self checks: a pretest before the lab, a viva/posttest after it */
   quiz?: { pre: QuizQ[]; post: QuizQ[] };
   /** reference wiring — used by "Show solution" and as a teacher answer key */
   solution?: WireDef[];
 };
+
+export type IVSpec = {
+  title: string;
+  sweep: { key: 'rpsA' | 'rpsB' | `val:${string}`; from: number; to: number; points?: number };
+  family?: { key: 'rpsA' | 'rpsB' | `val:${string}`; values: number[]; label: string };
+  x: { key: string; label: string };
+  y: { key: string; label: string; scale?: number };
+};
+
+export type RPSState = { on: boolean; a: number; b: number };
 
 export type Waveform = 'sine' | 'square' | 'triangle';
 

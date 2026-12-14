@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer, OrbitControls } from '@react-three/drei';
-import { FG, SCOPE } from '../lab/layout';
+import { FG, SCOPE, RPS } from '../lab/layout';
 import { useLab, readings } from '../lab/store';
 import type { ViewName } from '../lab/types';
 import { Instrument } from './Instrument';
-import { Benchtop, Breadboard, ClipLeads, Highlighter, Multimeter, PendingWire, PlacementGhost, Trainer, Wires } from './Bench';
-import { dmmLcdCanvas, drawDmmLcd, drawFgLcd, drawScope, drawScopeLcd, fgLcdCanvas, scopeCanvas, scopeLcdCanvas } from './screens';
+import { Ammeter, Benchtop, Breadboard, ClipLeads, Highlighter, Multimeter, PendingWire, PlacementGhost, Trainer, Wires } from './Bench';
+import { amLcdCanvas, drawAmLcd, drawRpsLcd, rpsLcdCanvas, dmmLcdCanvas, drawDmmLcd, drawFgLcd, drawScope, drawScopeLcd, fgLcdCanvas, scopeCanvas, scopeLcdCanvas } from './screens';
 import { dmmRead } from '../lab/sim/dmm';
 import { drag } from '../lab/drag';
 
@@ -18,6 +18,7 @@ export const VIEWS: Record<ViewName, { pos: [number, number, number]; target: [n
   breadboard: { pos: [0.2, 3.9, 4.3], target: [0.2, 0, 1.45] },
   dmm: { pos: [-3.4, 3.4, 4.6], target: [-3.6, 0.1, 2.0] },
   trainer: { pos: [4.75, 4.3, 5.4], target: [4.75, 0.1, 1.55] },
+  rps: { pos: [6.2, 1.9, 1.6], target: [6.6, 0.6, -2.2] },
 };
 
 function CameraRig() {
@@ -44,7 +45,7 @@ function CameraRig() {
 }
 
 function ScreenUpdater({ tex }: { tex: Record<string, THREE.CanvasTexture> }) {
-  const last = useRef({ t: 0, lcd: '', fg: '', dmm: '' });
+  const last = useRef({ t: 0, lcd: '', fg: '', dmm: '', rps: '', am: '' });
   useFrame(({ clock }) => {
     const now = clock.elapsedTime * 1000;
     if (now - last.current.t < 33) return;
@@ -65,6 +66,19 @@ function ScreenUpdater({ tex }: { tex: Record<string, THREE.CanvasTexture> }) {
       drawDmmLcd(s.dmmMode, dr);
       tex['dmm.lcd'].needsUpdate = true;
       last.current.dmm = k3;
+    }
+    const k4 = JSON.stringify(s.rps);
+    if (k4 !== last.current.rps) {
+      drawRpsLcd(s.rps);
+      tex['rps.lcd'].needsUpdate = true;
+      last.current.rps = k4;
+    }
+    const mA = r.am;
+    const k5 = mA.toFixed(3);
+    if (k5 !== last.current.am) {
+      drawAmLcd(mA);
+      tex['am.lcd'].needsUpdate = true;
+      last.current.am = k5;
     }
     const k2 = JSON.stringify(s.fg);
     if (k2 !== last.current.fg) {
@@ -90,7 +104,7 @@ export function LabScene() {
       t.anisotropy = 4;
       return t;
     };
-    return { 'scope.screen': mk(scopeCanvas), 'scope.lcd': mk(scopeLcdCanvas), 'fg.lcd': mk(fgLcdCanvas), 'dmm.lcd': mk(dmmLcdCanvas) };
+    return { 'scope.screen': mk(scopeCanvas), 'scope.lcd': mk(scopeLcdCanvas), 'fg.lcd': mk(fgLcdCanvas), 'dmm.lcd': mk(dmmLcdCanvas), 'rps.lcd': mk(rpsLcdCanvas), 'am.lcd': mk(amLcdCanvas) };
   }, []);
   return (
     <Canvas
@@ -120,6 +134,8 @@ export function LabScene() {
       <Benchtop />
       <Instrument spec={SCOPE} screens={tex} />
       <Instrument spec={FG} screens={tex} />
+      <Instrument spec={RPS} screens={tex} />
+      <Ammeter lcd={tex['am.lcd']} />
       <Breadboard />
       <Trainer />
       <Multimeter lcd={tex['dmm.lcd']} />

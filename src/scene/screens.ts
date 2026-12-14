@@ -13,6 +13,8 @@ export const scopeCanvas = mk(500, 400);
 export const scopeLcdCanvas = mk(160, 120);
 export const fgLcdCanvas = mk(400, 150);
 export const dmmLcdCanvas = mk(320, 130);
+export const rpsLcdCanvas = mk(360, 120);
+export const amLcdCanvas = mk(300, 110);
 
 // ── formatting like the instruments ──────────────────────────
 export function fmtV(v: number) {
@@ -250,6 +252,23 @@ export function paintPanel(spec: InstSpec): HTMLCanvasElement {
     c.fillStyle = '#555';
     c.font = '14px Arial';
     c.fillText('Cal Out ⎍ 0.2Vpp', W * 0.575, H * 0.66);
+  } else if (spec.id === 'rps') {
+    rr(c, 12, 12, W - 24, H - 24, 22, '#e4e7ea', '#b9c0c6');
+    c.fillStyle = '#23384a';
+    c.textAlign = 'left';
+    c.font = 'bold 30px Arial';
+    c.fillText('DC REGULATED POWER SUPPLY', W * 0.05, H * 0.1);
+    c.font = '20px Arial';
+    c.fillStyle = '#555';
+    c.fillText('Dual 0–30 V · floating outputs · 1 A', W * 0.05, H * 0.16);
+    c.textAlign = 'center';
+    rr(c, W * 0.16, H * 0.16, W * 0.48, H * 0.32, 8, '#2d3238');
+    c.strokeStyle = '#9aa3ab';
+    c.lineWidth = 2;
+    c.strokeRect(W * 0.69, H * 0.36, W * 0.27, H * 0.58);
+    c.fillStyle = '#23384a';
+    c.font = 'bold 18px Arial';
+    c.fillText('OUTPUTS', W * 0.825, H * 0.34);
   } else {
     rr(c, 12, 12, W - 24, H - 24, 26, '#ece8dc', '#c9c4b6');
     LEAF(c, W * 0.29, H * 0.14, 24, '#666');
@@ -346,4 +365,37 @@ export function drawDmmLcd(mode: string, r: { value: string; unit: string; beep?
     c.font = 'bold 20px Arial';
     c.fillText('BEEP', 250, 120);
   }
+}
+
+// ── bench power supply & ammeter displays ────────────────────
+export function drawRpsLcd(r: { on: boolean; a: number; b: number }) {
+  const c = rpsLcdCanvas.getContext('2d')!;
+  c.fillStyle = '#121416';
+  c.fillRect(0, 0, 360, 120);
+  if (!r.on) return;
+  c.font = 'bold 44px "Courier New", monospace';
+  c.textAlign = 'left';
+  c.fillStyle = '#ff5a3c';
+  c.fillText(r.a.toFixed(1).padStart(4, ' ') + 'V', 18, 72);
+  c.fillStyle = '#3cff8a';
+  c.fillText(r.b.toFixed(1).padStart(4, ' ') + 'V', 192, 72);
+  c.font = 'bold 18px Arial';
+  c.fillStyle = '#9aa3ab';
+  c.fillText('CH A', 18, 104);
+  c.fillText('CH B', 192, 104);
+}
+export function drawAmLcd(mA: number) {
+  const c = amLcdCanvas.getContext('2d')!;
+  c.fillStyle = '#c3cdb8';
+  c.fillRect(0, 0, 300, 110);
+  c.fillStyle = '#151a12';
+  c.font = 'italic bold 64px "Courier New", monospace';
+  c.textAlign = 'right';
+  const v = Math.abs(mA) > 199.9 ? 'OL' : mA.toFixed(Math.abs(mA) < 10 ? 2 : 1);
+  c.fillText(v, 230, 78);
+  c.font = 'bold 26px Arial';
+  c.fillText('mA', 290, 78);
+  c.textAlign = 'left';
+  c.font = 'bold 16px Arial';
+  c.fillText('DC AMMETER 0–200 mA', 12, 102);
 }

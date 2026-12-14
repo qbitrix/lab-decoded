@@ -1,11 +1,14 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
-import { DMM, DMM_DIAL, DMM_JACK, DMM_MODES, DMM_MODE_LABEL, dmmXZ, BB, bbCol, bbRowZ, BCD_U, CLIPS, FG, icPin, instMatrix, ctlLocal, LED_POS, LED_U, nodePos, RAIL_Z, railCol, ROWS, SCOPE, SW_U, SWITCH_POS, TR, TR_NODE_IDS, trXZ, ZIF_DU, ZIF_DV, ZIF_U, ZIF_V0, targetPos } from '../lab/layout';
+import { AM, DMM, DMM_DIAL, DMM_JACK, DMM_MODES, DMM_MODE_LABEL, dmmXZ, BB, bbCol, bbRowZ, BCD_U, CLIPS, FG, icPin, instMatrix, ctlLocal, LED_POS, LED_U, nodePos, RAIL_Z, railCol, ROWS, SCOPE, SW_U, SWITCH_POS, TR, TR_NODE_IDS, trXZ, ZIF_DU, ZIF_DV, ZIF_U, ZIF_V0, targetPos } from '../lab/layout';
 import { useLab, sim } from '../lab/store';
-import type { ComponentDef, IC, Passive } from '../lab/types';
+import type { BjtC, ComponentDef, IC, MosC, TwoLead } from '../lab/types';
 import woodUrl from '../assets/wood.jpg';
 import { planPlacement } from '../lab/placement';
+import { leads } from '../lab/parts';
+import { DIODES } from '../lab/sim/spice';
+import { sigAt } from '../lab/sim/analog';
 import { drag, setOrbit } from '../lab/drag';
 
 // ── bench top from the photo ─────────────────────────────────
@@ -166,7 +169,7 @@ export function Breadboard() {
 }
 
 const C_IDLE = new THREE.Color('#3a3a3a'), C_USED = new THREE.Color('#2fb36b'), C_NET = new THREE.Color('#f2b705');
-const isNode = (h: string | null) => !!h && /^(bb:|rail:|zif:|tr\.(5v|gnd|sw\d|led|bcd)|fg\.(out|gnd)$|scope\.ch\d(\.gnd)?$|dmm\.(v|com)$)/.test(h);
+const isNode = (h: string | null) => !!h && /^(bb:|rail:|zif:|tr\.(5v|gnd|sw\d|led|bcd)|fg\.(out|gnd)$|scope\.ch\d(\.gnd)?$|dmm\.(v|com)$|rps\.[ab][+-]$|am\.[+-]$)/.test(h);
 /** Fritzing-style feedback: holes in use turn green; hovering shows every hole on the same electrical node */
 function HoleColors({ mesh }: { mesh: React.MutableRefObject<THREE.InstancedMesh> }) {
   const wires = useLab((s) => s.wires), comps = useLab((s) => s.comps), hovered = useLab((s) => s.hovered);
@@ -181,12 +184,7 @@ function HoleColors({ mesh }: { mesh: React.MutableRefObject<THREE.InstancedMesh
       used.add(w.b);
     }
     for (const c of comps) {
-      if (c.kind === 'IC') {
-        if (!c.socket) for (let p = 1; p <= 14; p++) used.add(icPin(c, p));
-      } else {
-        used.add(c.a);
-        used.add(c.b);
-      }
+      if (!(c.kind === 'IC' && c.socket)) for (const l of leads(c)) used.add(l);
     }
     const hNet = isNode(hovered) ? nets.of(hovered!) : null;
     HOLES.forEach((id, i) => m.setColorAt(i, hNet && nets.of(id) === hNet ? C_NET : used.has(id) ? C_USED : C_IDLE));
@@ -238,23 +236,16 @@ function pressPart(id: string) {
     drag.press = { id, x: e.clientX, y: e.clientY };
   };
 }
-function PassivePart({ c }: { c: Passive }) {
-  const sel = useLab((s) => s.selectedComp === c.id);
-  const a = nodePos(c.a)!, b = nodePos(c.b)!;
-  const h = 0.2;
-  const a2 = a.clone().setY(h), b2 = b.clone().setY(h);
-  const dir = b2.clone().sub(a2);
-  const mid = a2.clone().add(b2).multiplyScalar(0.5);
-  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
-  const ev = {
-    onPointerDown: pressPart(c.id),
+function partEvents(id: string) {
+  return {
+    onPointerDown: pressPart(id),
     onClick: (e: ThreeEvent<MouseEvent>) => {
       e.stopPropagation();
-      useLab.getState().set({ selectedComp: c.id, selectedWire: null });
+      useLab.getState().set({ selectedComp: id, selectedWire: null });
     },
     onPointerOver: (e: ThreeEvent<PointerEvent>) => {
       e.stopPropagation();
-      useLab.getState().set({ hovered: `comp:${c.id}` });
+      useLab.getState().set({ hovered: `comp:${id}` });
       document.body.style.cursor = 'pointer';
     },
     onPointerOut: () => {
@@ -262,6 +253,114 @@ function PassivePart({ c }: { c: Passive }) {
       document.body.style.cursor = '';
     },
   };
+}
+const LED_RGB: Record<string, string> = { 'LED-red': '#ff3020', 'LED-white': '#f4f6ff', 'LED-blue': '#2a6bff' };
+
+/** transistor / MOSFET standing on three adjacent breadboard holes */
+function ThreeLeadPart({ c }: { c: BjtC | MosC }) {
+  const sel = useLab((s) => s.selectedComp === c.id);
+  const ls = leads(c).map((n) => nodePos(n)!);
+  const h = 0.32;
+  const mid = ls[1].clone().setY(h);
+  const ang = Math.atan2(ls[2].z - ls[0].z, ls[2].x - ls[0].x);
+  const ev = partEvents(c.id);
+  const emissive = sel ? '#5a3a00' : '#000';
+  const can = c.kind === 'Q';
+  const big = c.kind === 'Q' && c.part !== 'BC107';
+  const label = c.kind === 'Q' ? c.part : c.part === 'NMOS-IC' ? 'CD4007' : 'NMOS';
+  const tex = useMemo(() => {
+    const cv = document.createElement('canvas');
+    cv.width = 256;
+    cv.height = 64;
+    const g = cv.getContext('2d')!;
+    g.fillStyle = can ? '#b9bcc2' : '#1d1d1f';
+    g.fillRect(0, 0, 256, 64);
+    g.fillStyle = can ? '#222' : '#ddd';
+    g.font = 'bold 34px Arial';
+    g.textAlign = 'center';
+    g.fillText(label, 128, 44);
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }, [label, can]);
+  return (
+    <group>
+      {ls.map((p, i) => (
+        <Seg key={i} a={p} b={new THREE.Vector3(mid.x + (p.x - ls[1].x) * 0.35, h - 0.06, mid.z + (p.z - ls[1].z) * 0.35)} />
+      ))}
+      <group position={mid} rotation={[0, -ang, 0]} {...ev}>
+        {can ? (
+          <>
+            <mesh castShadow position={[0, 0.04, 0]}>
+              <cylinderGeometry args={[big ? 0.13 : 0.1, big ? 0.13 : 0.1, big ? 0.17 : 0.14, 28]} />
+              <meshStandardMaterial color="#c2c5cb" metalness={0.7} roughness={0.3} emissive={emissive} />
+            </mesh>
+            <mesh position={[0, -0.035, 0]}>
+              <cylinderGeometry args={[big ? 0.15 : 0.115, big ? 0.15 : 0.115, 0.02, 28]} />
+              <meshStandardMaterial color="#b0b3b9" metalness={0.7} roughness={0.35} />
+            </mesh>
+            {/* emitter tab */}
+            <mesh position={[-(big ? 0.15 : 0.12), -0.035, 0]}>
+              <boxGeometry args={[0.04, 0.02, 0.03]} />
+              <meshStandardMaterial color="#b0b3b9" metalness={0.7} />
+            </mesh>
+            <mesh position={[0, big ? 0.13 : 0.115, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+              <planeGeometry args={[big ? 0.24 : 0.19, 0.06]} />
+              <meshBasicMaterial map={tex} />
+            </mesh>
+          </>
+        ) : (
+          <>
+            <mesh castShadow position={[0, 0.05, 0]}>
+              <boxGeometry args={[0.24, 0.18, 0.1]} />
+              <meshStandardMaterial color="#1d1d1f" roughness={0.5} emissive={emissive} />
+            </mesh>
+            <mesh position={[0, 0.06, 0.051]}>
+              <planeGeometry args={[0.22, 0.055]} />
+              <meshBasicMaterial map={tex} />
+            </mesh>
+          </>
+        )}
+      </group>
+    </group>
+  );
+}
+
+function PassivePart({ c }: { c: TwoLead }) {
+  const sel = useLab((s) => s.selectedComp === c.id);
+  const isLed = c.kind === 'D' && c.part.startsWith('LED');
+  const ledMats = useRef<THREE.MeshStandardMaterial[]>([]);
+  const ledLight = useRef<THREE.PointLight>(null);
+  // LED brightness follows the simulated current at this instant, so slow square waves visibly blink
+  useFrame(({ clock }) => {
+    if (!isLed || c.kind !== 'D') return;
+    const { model } = sim(useLab.getState());
+    const sa = model.signal(c.a), sb = model.signal(c.b);
+    const slow = sa.f > 0 && sa.f < 8 && (sa.h.length || sb.h.length);
+    const vd = slow ? sigAt(sa, clock.elapsedTime) - sigAt(sb, clock.elapsedTime) : sa.dc - sb.dc;
+    const m = DIODES[c.part];
+    let i = m.is * (Math.exp(Math.min(vd / (m.n * 0.025852), 80)) - 1);
+    if (!slow && sa.h.length) {
+      // fast AC: show the average brightness over one cycle
+      let acc = 0;
+      for (let k = 0; k < 32; k++) {
+        const t = k / 32 / (sa.f || 1);
+        const v = sigAt(sa, t) - sigAt(sb, t);
+        acc += Math.max(0, m.is * (Math.exp(Math.min(v / (m.n * 0.025852), 80)) - 1));
+      }
+      i = acc / 32;
+    }
+    const g = Math.max(0, Math.min(1, i / 8e-3));
+    for (const mat of ledMats.current) if (mat) mat.emissiveIntensity = 0.05 + g * 2.5;
+    if (ledLight.current) ledLight.current.intensity = g * 1.2;
+  });
+  const a = nodePos(c.a)!, b = nodePos(c.b)!;
+  const h = 0.2;
+  const a2 = a.clone().setY(h), b2 = b.clone().setY(h);
+  const dir = b2.clone().sub(a2);
+  const mid = a2.clone().add(b2).multiplyScalar(0.5);
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+  const ev = partEvents(c.id);
   const emissive = sel ? '#5a3a00' : '#000';
   return (
     <group>
@@ -293,6 +392,46 @@ function PassivePart({ c }: { c: Passive }) {
           <cylinderGeometry args={[0.07, 0.07, 0.22, 24]} />
           <meshStandardMaterial color="#1d3f8a" roughness={0.4} emissive={emissive} />
         </mesh>
+      )}
+      {c.kind === 'D' && !c.part.startsWith('LED') && (
+        <group position={mid} quaternion={q} {...ev}>
+          <mesh castShadow>
+            <cylinderGeometry args={[0.04, 0.04, 0.17, 18]} />
+            <meshStandardMaterial color={c.part.startsWith('Z') ? '#d9772b' : '#141414'} roughness={c.part.startsWith('Z') ? 0.15 : 0.5} transparent={c.part.startsWith('Z')} opacity={c.part.startsWith('Z') ? 0.85 : 1} emissive={emissive} />
+          </mesh>
+          {/* cathode band — at the b end */}
+          <mesh position={[0, 0.06, 0]}>
+            <cylinderGeometry args={[0.042, 0.042, 0.025, 18]} />
+            <meshStandardMaterial color={c.part.startsWith('Z') ? '#111' : '#d8d8d8'} />
+          </mesh>
+        </group>
+      )}
+      {c.kind === 'D' && c.part.startsWith('LED') && (
+        <group position={mid.clone().setY(h + 0.06)} {...ev}>
+          <mesh castShadow>
+            <cylinderGeometry args={[0.07, 0.075, 0.12, 22]} />
+            <meshStandardMaterial ref={(m) => (ledMats.current[0] = m!)} color={LED_RGB[c.part]} transparent opacity={0.75} roughness={0.15} emissive={LED_RGB[c.part]} emissiveIntensity={0.05} />
+          </mesh>
+          <mesh position={[0, 0.06, 0]}>
+            <sphereGeometry args={[0.07, 22, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
+            <meshStandardMaterial ref={(m) => (ledMats.current[1] = m!)} color={LED_RGB[c.part]} transparent opacity={0.75} roughness={0.15} emissive={LED_RGB[c.part]} emissiveIntensity={0.05} />
+          </mesh>
+          <pointLight ref={ledLight} color={LED_RGB[c.part]} intensity={0} distance={1.4} position={[0, 0.15, 0]} />
+          {sel && (
+            <mesh position={[0, -0.07, 0]}>
+              <torusGeometry args={[0.09, 0.012, 8, 24]} />
+              <meshBasicMaterial color="#ffb300" />
+            </mesh>
+          )}
+        </group>
+      )}
+      {c.kind === 'X' && (
+        <group position={mid.clone().setY(h + 0.1)} rotation={[0, Math.atan2(dir.x, dir.z) + Math.PI / 2, 0]} {...ev}>
+          <mesh castShadow>
+            <boxGeometry args={[0.26, 0.2, 0.08]} />
+            <meshStandardMaterial color="#c9ccd2" metalness={0.75} roughness={0.28} emissive={emissive} />
+          </mesh>
+        </group>
       )}
       {c.kind === 'L' && (
         <mesh position={mid} quaternion={q} {...ev}>
@@ -400,7 +539,7 @@ function Components() {
   const comps = useLab((s) => s.comps);
   return (
     <>
-      {comps.map((c: ComponentDef) => (c.kind === 'IC' ? <ICPart key={c.id} c={c} /> : <PassivePart key={c.id} c={c} />))}
+      {comps.map((c: ComponentDef) => (c.kind === 'IC' ? <ICPart key={c.id} c={c} /> : c.kind === 'Q' || c.kind === 'M' ? <ThreeLeadPart key={c.id} c={c} /> : <PassivePart key={c.id} c={c} />))}
     </>
   );
 }
@@ -949,4 +1088,31 @@ export function PendingWire() {
     line.computeLineDistances();
   });
   return pending ? <primitive object={line} /> : null;
+}
+
+/** small DC ammeter (0–200 mA panel meter) */
+export function Ammeter({ lcd }: { lcd: THREE.Texture }) {
+  const [w, h, d] = AM.size;
+  const c = AM.center;
+  return (
+    <group>
+      <mesh position={[c.x, h / 2, c.z]} castShadow receiveShadow>
+        <boxGeometry args={[w, h, d]} />
+        <meshStandardMaterial color="#2f3640" roughness={0.6} />
+      </mesh>
+      <mesh position={[c.x, h + 0.003, c.z - 0.12]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[w * 0.82, w * 0.3]} />
+        <meshBasicMaterial map={lcd} toneMapped={false} />
+      </mesh>
+      {[
+        [-0.25, '#c62828'],
+        [0.25, '#1b1b1b'],
+      ].map(([dx, col], i) => (
+        <mesh key={i} position={[c.x + (dx as number), h + 0.04, c.z + 0.33]}>
+          <cylinderGeometry args={[0.06, 0.07, 0.08, 18]} />
+          <meshStandardMaterial color={col as string} />
+        </mesh>
+      ))}
+    </group>
+  );
 }

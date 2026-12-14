@@ -1,5 +1,5 @@
 import type { ComponentDef, Wire } from '../types';
-import { icPin } from '../layout';
+import { leads } from '../parts';
 
 /** Physical net a node belongs to before any wiring (breadboard strips, rails, earth). */
 export function baseNet(id: string): string {
@@ -42,11 +42,7 @@ export function buildNets(wires: Wire[], comps: ComponentDef[]): Nets {
   for (const w of wires) n.union(baseNet(w.a), baseNet(w.b));
   // make sure every component lead exists in the map
   for (const c of comps) {
-    if (c.kind === 'IC') for (let p = 1; p <= 14; p++) n.find(baseNet(icPin(c, p)));
-    else {
-      n.find(baseNet(c.a));
-      n.find(baseNet(c.b));
-    }
+    for (const l of leads(c)) n.find(baseNet(l));
   }
   return n;
 }

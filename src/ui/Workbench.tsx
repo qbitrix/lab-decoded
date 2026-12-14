@@ -3,9 +3,11 @@ import { useLab } from '../lab/store';
 import { drag } from '../lab/drag';
 import { IC_GATES, IC_NAME, nodeLabel } from '../lab/layout';
 import { eng } from '../lab/sim/calcs';
-import type { ICPart, Passive, ViewName } from '../lab/types';
+import type { ICPart, Passive, ViewName, DiodePart, ComponentDef } from '../lab/types';
+import { DIODES, BJTS, MOSFETS } from '../lab/sim/spice';
+import { LEAD_NAMES, leads } from '../lab/parts';
 
-const VIEWS: [ViewName, string][] = [['bench', 'Whole bench'], ['scope', 'Oscilloscope'], ['fg', 'Function generator'], ['dmm', 'Multimeter'], ['breadboard', 'Breadboard'], ['trainer', 'Digital trainer']];
+const VIEWS: [ViewName, string][] = [['bench', 'Whole bench'], ['scope', 'Oscilloscope'], ['fg', 'Function generator'], ['dmm', 'Multimeter'], ['breadboard', 'Breadboard'], ['trainer', 'Digital trainer'], ['rps', 'Power supply']];
 import type { Placing } from '../lab/placement';
 
 // ── part icons (drawn like the Tinkercad component tiles) ────
@@ -37,6 +39,51 @@ const Icon = {
       <rect x="36" y="3" width="5" height="28" fill="#c9d3e6" />
     </svg>
   ),
+  D: (
+    <svg viewBox="0 0 64 40" aria-hidden>
+      <line x1="2" y1="20" x2="62" y2="20" stroke="#9aa0a6" strokeWidth="3" />
+      <rect x="18" y="12" width="28" height="16" rx="3" fill="#161616" />
+      <rect x="38" y="12" width="5" height="16" fill="#d8d8d8" />
+    </svg>
+  ),
+  Z: (
+    <svg viewBox="0 0 64 40" aria-hidden>
+      <line x1="2" y1="20" x2="62" y2="20" stroke="#9aa0a6" strokeWidth="3" />
+      <rect x="20" y="13" width="24" height="14" rx="6" fill="#e0843a" opacity="0.9" />
+      <rect x="37" y="13" width="4" height="14" fill="#222" />
+    </svg>
+  ),
+  LED: (
+    <svg viewBox="0 0 64 40" aria-hidden>
+      <line x1="27" y1="38" x2="27" y2="26" stroke="#9aa0a6" strokeWidth="3" />
+      <line x1="37" y1="38" x2="37" y2="26" stroke="#9aa0a6" strokeWidth="3" />
+      <path d="M22 26 V14 a10 10 0 0 1 20 0 V26 z" fill="#ff3b2f" opacity="0.85" />
+      <rect x="20" y="25" width="24" height="3" fill="#d9302a" />
+    </svg>
+  ),
+  Q: (
+    <svg viewBox="0 0 64 40" aria-hidden>
+      {[24, 32, 40].map((x) => <line key={x} x1={x} y1="38" x2={x} y2="26" stroke="#9aa0a6" strokeWidth="3" />)}
+      <ellipse cx="32" cy="16" rx="13" ry="11" fill="#c2c5cb" />
+      <ellipse cx="32" cy="14" rx="10" ry="7" fill="#d9dce1" />
+      <rect x="17" y="21" width="5" height="3" fill="#b0b3b9" />
+    </svg>
+  ),
+  M: (
+    <svg viewBox="0 0 64 40" aria-hidden>
+      {[24, 32, 40].map((x) => <line key={x} x1={x} y1="38" x2={x} y2="26" stroke="#9aa0a6" strokeWidth="3" />)}
+      <path d="M19 26 V10 h26 V26 z" fill="#1d1d1f" />
+      <path d="M19 10 a13 6 0 0 1 26 0" fill="#1d1d1f" />
+    </svg>
+  ),
+  X: (
+    <svg viewBox="0 0 64 40" aria-hidden>
+      <line x1="26" y1="38" x2="26" y2="30" stroke="#9aa0a6" strokeWidth="3" />
+      <line x1="38" y1="38" x2="38" y2="30" stroke="#9aa0a6" strokeWidth="3" />
+      <rect x="15" y="8" width="34" height="22" rx="10" fill="#c9ccd2" />
+      <text x="32" y="23" fontSize="8" textAnchor="middle" fill="#333" fontFamily="Arial">1.000</text>
+    </svg>
+  ),
   IC: (
     <svg viewBox="0 0 64 40" aria-hidden>
       {[12, 20, 28, 36, 44, 52].map((x) => <rect key={x} x={x - 2} y="3" width="4" height="7" fill="#b9bcc0" />)}
@@ -47,18 +94,27 @@ const Icon = {
   ),
 };
 
-type Tile = { key: string; label: string; sub: string; icon: keyof typeof Icon; cat: 'Basic' | 'Digital ICs'; placing: Placing };
+type Cat = 'Basic' | 'Semiconductors' | 'Digital ICs';
+type Tile = { key: string; label: string; sub: string; icon: keyof typeof Icon; cat: Cat; placing: Placing };
 const TILES: Tile[] = [
   { key: 'R', label: 'Resistor', sub: '1 kΩ', icon: 'R', cat: 'Basic', placing: { kind: 'R', value: 1000, orient: 'h' } },
   { key: 'C', label: 'Capacitor', sub: '100 nF ceramic', icon: 'C', cat: 'Basic', placing: { kind: 'C', value: 100e-9, orient: 'h' } },
   { key: 'E', label: 'Electrolytic', sub: '10 µF', icon: 'E', cat: 'Basic', placing: { kind: 'C', value: 10e-6, orient: 'h' } },
+  { key: 'Rpot', label: 'Pot / DRB', sub: '1 kΩ — set any value', icon: 'R', cat: 'Basic', placing: { kind: 'R', value: 1000, orient: 'h' } },
+  { key: 'D', label: 'Diode', sub: '1N4007 / BY127', icon: 'D', cat: 'Semiconductors', placing: { kind: 'D', part: '1N4007', orient: 'h' } },
+  { key: 'LED', label: 'LED', sub: 'red / white / blue', icon: 'LED', cat: 'Semiconductors', placing: { kind: 'D', part: 'LED-red', orient: 'h' } },
+  { key: 'Z', label: 'Zener', sub: '4.7 V / 6.2 V', icon: 'Z', cat: 'Semiconductors', placing: { kind: 'D', part: 'Z4.7', orient: 'h' } },
+  { key: 'QN', label: 'NPN transistor', sub: 'BC107 / SL100', icon: 'Q', cat: 'Semiconductors', placing: { kind: 'Q', part: 'BC107', orient: 'h' } },
+  { key: 'QP', label: 'PNP transistor', sub: 'SK100', icon: 'Q', cat: 'Semiconductors', placing: { kind: 'Q', part: 'SK100', orient: 'h' } },
+  { key: 'M', label: 'n-MOSFET', sub: 'enhancement', icon: 'M', cat: 'Semiconductors', placing: { kind: 'M', part: 'NMOS', orient: 'h' } },
+  { key: 'X', label: 'Crystal', sub: '1 MHz', icon: 'X', cat: 'Semiconductors', placing: { kind: 'X', value: 1e6, orient: 'h' } },
   ...(['7400', '7402', '7404', '7408', '7432', '7486'] as ICPart[]).map((part) => ({ key: part, label: part, sub: IC_NAME[part].replace('Quad 2-input ', '').replace('Hex ', ''), icon: 'IC' as const, cat: 'Digital ICs' as const, placing: { kind: 'IC' as const, part, orient: 'h' as const } })),
 ];
 
 /** Tinkercad-style "Components" panel: drag a tile onto the bench (or click it, then click a hole) */
 export function ComponentsPanel() {
   const [q, setQ] = useState('');
-  const [cat, setCat] = useState<'All' | 'Basic' | 'Digital ICs'>('All');
+  const [cat, setCat] = useState<'All' | Cat>('All');
   const placing = useLab((s) => s.placing);
   const open = useLab((s) => s.open.parts), toggle = useLab((s) => s.toggle);
   if (!open)
@@ -82,6 +138,7 @@ export function ComponentsPanel() {
       <select value={cat} onChange={(e) => setCat(e.target.value as any)} aria-label="Component category">
         <option>All</option>
         <option>Basic</option>
+        <option>Semiconductors</option>
         <option>Digital ICs</option>
       </select>
       <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search components" />
@@ -90,6 +147,7 @@ export function ComponentsPanel() {
           <button
             key={t.key}
             className={`ctile ${placing && !placing.from && placing.kind === t.placing.kind && placing.part === t.placing.part && placing.value === t.placing.value ? 'on' : ''}`}
+            data-tile={t.key}
             onPointerDown={(e) => {
               e.preventDefault();
               drag.start = { x: e.clientX, y: e.clientY };
@@ -117,9 +175,10 @@ function pickUnit(v: number, units: [string, number][]) {
   return u;
 }
 
-function ValueField({ c }: { c: Passive }) {
+const XU: [string, number][] = [['kHz', 1e3], ['MHz', 1e6]];
+function ValueField({ c }: { c: { id: string; kind: string; value: number } }) {
   const setCompValue = useLab((s) => s.setCompValue);
-  const units = c.kind === 'R' ? RU : CU;
+  const units = c.kind === 'R' ? RU : c.kind === 'X' ? XU : CU;
   const [u, setU] = useState(pickUnit(c.value, units));
   const [txt, setTxt] = useState(String(+(c.value / u[1]).toPrecision(4)));
   const commit = (t = txt, unit = u) => {
@@ -171,7 +230,7 @@ export function Inspector() {
       {c.kind === 'IC' ? (
         <>
           <label className="field">Part
-            <select value={c.part} onChange={(e) => { st().snapshot(); st().set({ comps: st().comps.map((x) => (x.id === c.id ? { ...x, part: e.target.value as ICPart } : x)) }); }}>
+            <select value={c.part} onChange={(e) => st().setPart(c.id, e.target.value)}>
               {(Object.keys(IC_NAME) as ICPart[]).map((p) => <option key={p} value={p}>{p} · {IC_NAME[p]}</option>)}
             </select>
           </label>
@@ -181,15 +240,36 @@ export function Inspector() {
           </ul>
           <p className="muted small">{c.socket ? `In trainer IC socket ${c.socket} (notch up, pin 1 top-left).` : `On the breadboard, pin 1 at ${c.pin1!.split(':').slice(1).join('')} (notch left).`}</p>
         </>
+      ) : c.kind === 'D' ? (
+        <>
+          <label className="field">Part
+            <select value={c.part} onChange={(e) => st().setPart(c.id, e.target.value)}>
+              {(Object.keys(DIODES) as DiodePart[]).map((p) => <option key={p} value={p}>{DIODES[p].label}</option>)}
+            </select>
+          </label>
+          <p className="muted small">Anode {nodeLabel(c.a)} → cathode {nodeLabel(c.b)} (band end). Use Flip to reverse it.</p>
+        </>
+      ) : c.kind === 'Q' || c.kind === 'M' ? (
+        <>
+          <label className="field">Part
+            <select value={c.part} onChange={(e) => st().setPart(c.id, e.target.value)}>
+              {Object.entries(c.kind === 'Q' ? BJTS : MOSFETS).map(([p, m]) => <option key={p} value={p}>{p} · {m.label}</option>)}
+            </select>
+          </label>
+          <ul className="small pinout">
+            {leads(c as ComponentDef).map((n, i) => <li key={n}>{LEAD_NAMES[c.kind][i]}: {nodeLabel(n)}</li>)}
+          </ul>
+        </>
       ) : (
         <>
-          <label className="field">{c.kind === 'R' ? 'Resistance' : c.kind === 'C' ? 'Capacitance' : 'Inductance'}</label>
+          <label className="field">{c.kind === 'R' ? 'Resistance' : c.kind === 'C' ? 'Capacitance' : c.kind === 'X' ? 'Crystal frequency' : 'Inductance'}</label>
           <ValueField key={c.id + c.value} c={c} />
-          <p className="muted small">{nodeLabel(c.a)} ↔ {nodeLabel(c.b)} · {eng(c.value, c.kind === 'R' ? 'Ω' : 'F')}</p>
+          <p className="muted small">{nodeLabel(c.a)} ↔ {nodeLabel(c.b)} · {eng(c.value, c.kind === 'R' ? 'Ω' : c.kind === 'X' ? 'Hz' : 'F')}</p>
         </>
       )}
       <div className="row gap wrap">
-        {c.kind !== 'IC' && <button className="btn sm" onClick={() => st().rotateComp(c.id)}>Rotate</button>}
+        {c.kind !== 'IC' && c.kind !== 'Q' && c.kind !== 'M' && <button className="btn sm" onClick={() => st().rotateComp(c.id)}>Rotate</button>}
+        {(c.kind === 'D' || c.kind === 'X') && <button className="btn sm" onClick={() => st().flipComp(c.id)}>Flip</button>}
         <button className="btn sm" onClick={() => st().moveComp(c.id)}>Move</button>
         <button className="btn sm ghost" onClick={() => st().deleteComp(c.id)}>Delete</button>
       </div>

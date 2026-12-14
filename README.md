@@ -23,6 +23,19 @@ A browser lab bench for Digital System Design and Analog Electronic Circuits pra
 
 The GitHub Pages site serves `docs/index.html`, a single-file build. Rebuild it with `npm run build:single && cp dist-single/index.html docs/index.html`.
 
+## Ideas borrowed from open-source labs (ideas only, no code copied)
+
+- **Fritzing → connected-hole highlighting:** holes in use turn green. Hovering any hole or socket lights every point on the same electrical node in amber, which shows how the breadboard is wired inside.
+- **Falstad CircuitJS → voltage colours:** the **Voltages** toggle colours wires green by signal level (and by logic HIGH on the trainer), grey at 0 V/ground, and red for negative DC.
+- **India's Virtual Labs → Pretest / Posttest:** **Viva prep** has a "Before the lab" quiz and a "Viva practice" quiz per experiment. Ohmi explains each answer, which helps students do well in the real lab.
+
+## Layout
+
+- **Top bar:** experiment picker, Learn / Practice, then Viva prep, Instruments, Analysis, Ask tutor and Lab record.
+- **Left:** the steps rail. It collapses to numbered dots and expands to the step path, readings and quick controls.
+- **Right:** the Tinkercad-style **Components** drawer. Push it away with › and pull it back from the side tab.
+- **Canvas toolbar:** Rotate, Delete, Undo/Redo, wire colour, camera view, Voltages, and a ⋯ menu (Clear wires, Show solution, Fly to each step).
+
 ## Also included
 
 - Hover any knob, hole, socket, wire or part to see its value and what it is linked to. Click a part to change R1/C1 or see an IC's pinout.

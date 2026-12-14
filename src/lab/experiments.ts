@@ -33,6 +33,22 @@ export const RC_LOWPASS: ExperimentDef = {
     { id: 's11', title: 'Sweep the frequency', explain: 'Spreading readings on a log scale (100, 300, 1k, 3k, 10k…) traces out the response curve: flat at first, then falling at −20 dB per decade.', instruction: 'Record readings at 100 Hz, 300 Hz, 500 Hz, 1 kHz, 2 kHz, 5 kHz and 10 kHz. Use RANGE to change decades. Re-adjust Time/Div so you can see 1–3 cycles each time.', targets: ['fg.knob.freq', 'fg.btn.range', 'scope.knob.timediv'], view: 'bench', done: { recorded: 6 } },
     { id: 's12', title: 'Find fc and write the record', explain: 'fc is where Vout = 0.707·Vin (−3 dB) and the phase is −45°. Comparing it with 1/(2πRC) shows how close the real circuit is to theory.', instruction: 'Tune the frequency until Vout = 0.707 × Vin — that is fc. Compare it with 1/(2πRC) in the Analysis drawer, then press “Generate lab record”.', targets: ['fg.knob.freq'], view: 'bench', done: { manual: true } },
   ],
+  quiz: {
+    pre: [
+      { q: 'What is the cutoff frequency of an RC low-pass filter?', options: ['fc = 1/(2πRC)', 'fc = 2πRC', 'fc = R/C', 'fc = 1/(RC)'], answer: 0, why: 'At ω = 1/RC the capacitor reactance equals R, so f = 1/(2πRC).' },
+      { q: 'At the cutoff frequency, Vout/Vin of a first-order low-pass filter is…', options: ['0.707 (−3 dB)', '0.5 (−6 dB)', '1 (0 dB)', '0.1 (−20 dB)'], answer: 0, why: 'Half the power gets through, so the voltage ratio is 1/√2 ≈ 0.707, which is −3 dB.' },
+      { q: 'Why do we use DC coupling on the CRO for this experiment?', options: ['To see the true signal, including any DC level', 'To block the signal', 'To increase the bandwidth to 30 MHz', 'It doesn’t matter at all'], answer: 0, why: 'DC coupling shows everything. AC coupling would hide any DC offset and slightly distort very low frequencies.' },
+      { q: 'One cycle spans 5 divisions at 0.2 ms/div. What is the frequency?', options: ['1 kHz', '5 kHz', '200 Hz', '10 kHz'], answer: 0, why: 'T = 5 × 0.2 ms = 1 ms, so f = 1/T = 1 kHz.' },
+      { q: 'What does the red ATTEN button at −20 dB do to the output?', options: ['Divides it by 10', 'Divides it by 20', 'Doubles it', 'Changes the frequency'], answer: 0, why: '−20 dB is a factor of 10 in voltage (10^(−20/20) = 0.1).' },
+    ],
+    post: [
+      { q: 'Above fc, how fast does the gain of a first-order filter fall?', options: ['−20 dB per decade', '−40 dB per decade', '−3 dB per decade', 'It stays flat'], answer: 0, why: 'A single pole gives −20 dB/decade (−6 dB/octave).' },
+      { q: 'What is the phase of Vout relative to Vin at fc?', options: ['−45° (lags)', '+45° (leads)', '−90°', '0°'], answer: 0, why: 'φ = −tan⁻¹(ωRC) = −tan⁻¹(1) = −45°.' },
+      { q: 'Your measured fc is 6 % off the theoretical value. The most likely reason is…', options: ['Component tolerance and reading error on the CRO', 'The CRO is broken', 'Ohm’s law does not apply', 'The generator frequency is random'], answer: 0, why: 'E12 parts are ±10 % and divisions are read to about ±0.1 div, which easily adds up to a few percent.' },
+      { q: 'How would you double the cutoff frequency?', options: ['Halve R (or halve C)', 'Double R', 'Double C', 'Increase the amplitude'], answer: 0, why: 'fc ∝ 1/(RC), so halving either R or C doubles fc.' },
+      { q: 'Where would you put the capacitor to make a high-pass filter instead?', options: ['In series, with R to ground', 'In parallel with the generator', 'Remove it', 'Across the CRO probe'], answer: 0, why: 'Swapping R and C gives a series C followed by a shunt R, which is the high-pass form.' },
+    ],
+  },
   solution: [
     { a: 'fg.out', b: 'bb:10:a', color: '#c62828' },
     { a: 'fg.gnd', b: 'rail:T-:3', color: '#222' },
@@ -74,6 +90,22 @@ export const HALF_ADDER: ExperimentDef = {
     { id: 'd7', title: 'Verify the truth table', explain: 'Checking all 2² = 4 input combinations proves the circuit is a half adder. 1 + 1 = 10 in binary, so S = 0 and C = 1.', instruction: 'Flip switches S1 and S2 to apply AB = 00, 01, 10, 11. Press “Record reading” for each combination and check L1 (S) and L2 (C).', targets: ['tr.swbtn1', 'tr.swbtn2', 'tr.led1', 'tr.led2'], view: 'trainer', done: { recorded: 4 } },
     { id: 'd8', title: 'Write the record', explain: 'Your record pairs the observed truth table with the expected one, which proves the design works.', instruction: 'Check the truth table in the Analysis drawer, then press “Generate lab record”.', targets: [], view: 'trainer', done: { manual: true } },
   ],
+  quiz: {
+    pre: [
+      { q: 'Which pins power a 7486 or 7408?', options: ['Pin 14 = VCC, pin 7 = GND', 'Pin 1 = VCC, pin 8 = GND', 'Pin 7 = VCC, pin 14 = GND', 'Any two pins'], answer: 0, why: 'Standard 14-pin 74-series pinout: VCC on 14, ground on 7.' },
+      { q: 'The SUM output of a half adder is…', options: ['A ⊕ B', 'A · B', 'A + B', '(A · B)′'], answer: 0, why: 'SUM is 1 when exactly one input is 1, which is XOR.' },
+      { q: 'The CARRY output of a half adder is…', options: ['A · B', 'A ⊕ B', 'A + B', 'A′'], answer: 0, why: 'A carry happens only when both bits are 1, which is AND.' },
+      { q: 'How do you find pin 1 of a DIP IC?', options: ['Just left of the notch / next to the dot', 'Always the top-right pin', 'The middle pin', 'Any pin can be pin 1'], answer: 0, why: 'With the notch on top (or left), pin 1 is at the notch corner and numbering runs anticlockwise.' },
+      { q: 'An unconnected TTL input usually behaves like…', options: ['Logic 1 (HIGH)', 'Logic 0 (LOW)', 'A short to ground', 'It is ignored'], answer: 0, why: 'A floating 74LS input floats HIGH, which is why unused inputs should be tied.' },
+    ],
+    post: [
+      { q: 'A = 1, B = 1. What are S and C?', options: ['S = 0, C = 1', 'S = 1, C = 1', 'S = 1, C = 0', 'S = 0, C = 0'], answer: 0, why: '1 + 1 = 10 in binary: sum bit 0, carry 1.' },
+      { q: 'You measure 3.4 V on a HIGH output. Is that OK?', options: ['Yes, a 74LS HIGH is typically 2.7 to 3.4 V', 'No, it must be exactly 5 V', 'No, the IC is damaged', 'Only if the LED is off'], answer: 0, why: 'TTL outputs do not reach the rail. Anything above VIH = 2.0 V reads as a 1.' },
+      { q: 'Why can’t a half adder be used alone for multi-bit addition?', options: ['It has no carry input', 'It has no XOR gate', 'It needs 12 V', 'It only works for A = B'], answer: 0, why: 'Higher bits need a carry-in, which takes a full adder (two half adders plus an OR gate).' },
+      { q: 'All LEDs stay off whatever the switches do. The first thing to check is…', options: ['IC power: pin 14 to +5 V and pin 7 to GND', 'The LED colour', 'Swap the switches', 'Replace the trainer'], answer: 0, why: 'An unpowered IC has floating outputs, so the LEDs never light.' },
+      { q: 'How many rows does the truth table of a 2-input circuit have?', options: ['4', '2', '8', '3'], answer: 0, why: '2ⁿ = 2² = 4 input combinations.' },
+    ],
+  },
   solution: [
     { a: 'tr.5v', b: 'zif:1:14', color: '#c62828' },
     { a: 'tr.gnd', b: 'zif:1:7', color: '#222' },

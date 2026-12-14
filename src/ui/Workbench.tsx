@@ -3,7 +3,9 @@ import { useLab } from '../lab/store';
 import { drag } from '../lab/drag';
 import { IC_GATES, IC_NAME, nodeLabel } from '../lab/layout';
 import { eng } from '../lab/sim/calcs';
-import type { ICPart, Passive } from '../lab/types';
+import type { ICPart, Passive, ViewName } from '../lab/types';
+
+const VIEWS: [ViewName, string][] = [['bench', 'Whole bench'], ['scope', 'Oscilloscope'], ['fg', 'Function generator'], ['dmm', 'Multimeter'], ['breadboard', 'Breadboard'], ['trainer', 'Digital trainer']];
 import type { Placing } from '../lab/placement';
 
 // ── part icons (drawn like the Tinkercad component tiles) ────
@@ -58,10 +60,25 @@ export function ComponentsPanel() {
   const [q, setQ] = useState('');
   const [cat, setCat] = useState<'All' | 'Basic' | 'Digital ICs'>('All');
   const placing = useLab((s) => s.placing);
+  const open = useLab((s) => s.open.parts), toggle = useLab((s) => s.toggle);
+  if (!open)
+    return (
+      <aside className="parts-tab">
+        <button onClick={() => toggle('parts', true)} aria-label="Open the Components panel" title="Components">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          <span>Components</span>
+        </button>
+      </aside>
+    );
   const tiles = TILES.filter((t) => (cat === 'All' || t.cat === cat) && `${t.label} ${t.sub}`.toLowerCase().includes(q.toLowerCase()));
   return (
     <aside className="side right" aria-label="Components">
-      <h3>Components</h3>
+      <div className="row between">
+        <h3>Components</h3>
+        <button className="icon-btn" onClick={() => toggle('parts', false)} aria-label="Hide the Components panel" title="Hide">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </button>
+      </div>
       <select value={cat} onChange={(e) => setCat(e.target.value as any)} aria-label="Component category">
         <option>All</option>
         <option>Basic</option>
@@ -88,10 +105,6 @@ export function ComponentsPanel() {
         ))}
       </div>
       <p className="muted small tip">Drag a part onto the breadboard. Drag placed parts to move them. Click two holes or sockets to draw a wire.</p>
-      <div className="instr-note">
-        <b>On the bench</b>
-        <span>CRO · Function generator · Multimeter · Breadboard · ML-5551 trainer</span>
-      </div>
     </aside>
   );
 }
@@ -213,9 +226,21 @@ export function Toolbar() {
         ))}
       </div>
       <span className="sep" />
-      <button className="btn sm ghost" onClick={s.clearWires} disabled={!s.wires.length}>Clear wires</button>
-      <button className="btn sm ghost" onClick={s.applySolution} title="Teacher answer key">Show solution</button>
-      <button className="btn sm ghost" onClick={() => s.goView('bench')}>Fit view</button>
+      <select className="view-sel" value={s.view.name} onChange={(e) => s.goView(e.target.value as ViewName)} aria-label="Camera view" title="Camera view">
+        {VIEWS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+      <button className={`tb wide ${s.showVolts ? 'on' : ''}`} onClick={() => s.set({ showVolts: !s.showVolts })} aria-pressed={s.showVolts} title="Colour wires by voltage / logic level">
+        <svg viewBox="0 0 24 24" aria-hidden><path d="M13 2L4 14h7l-1 8 9-12h-7z" fill="currentColor" /></svg>
+        <span>Voltages</span>
+      </button>
+      <details className="more">
+        <summary className="tb" aria-label="More" title="More">⋯</summary>
+        <div className="menu">
+          <button onClick={s.clearWires} disabled={!s.wires.length}>Clear all wires</button>
+          <button onClick={s.applySolution}>Show solution (answer key)</button>
+          <label><input type="checkbox" checked={s.autoFocus} onChange={(e) => s.set({ autoFocus: e.target.checked })} /> Fly to each step</label>
+        </div>
+      </details>
     </div>
   );
 }

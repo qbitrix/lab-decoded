@@ -13,7 +13,7 @@ export function Benchtop() {
   const tex = useMemo(() => {
     const t = new THREE.TextureLoader().load(woodUrl);
     t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping;
-    t.repeat.set(5.5, 5.5);
+    t.repeat.set(8.5, 8.4);
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 8;
     return t;
@@ -21,11 +21,11 @@ export function Benchtop() {
   return (
     <group>
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow onClick={() => useLab.getState().set({ pending: null, selectedWire: null, selectedComp: null })}>
-        <planeGeometry args={[19, 10.5]} />
+        <planeGeometry args={[30, 16]} />
         <meshStandardMaterial map={tex} color="#cf9f74" roughness={0.82} />
       </mesh>
       <mesh position={[0, -0.18, 0]} receiveShadow>
-        <boxGeometry args={[19.02, 0.35, 10.52]} />
+        <boxGeometry args={[30.02, 0.35, 16.02]} />
         <meshStandardMaterial color="#5a3a22" roughness={0.8} />
       </mesh>
     </group>
@@ -134,8 +134,9 @@ export function Breadboard() {
       </mesh>
       <instancedMesh ref={ref} args={[undefined, undefined, HOLES.length]} raycast={() => null}>
         <boxGeometry args={[0.038, 0.012, 0.038]} />
-        <meshStandardMaterial color="#3a3a3a" roughness={0.9} />
+        <meshStandardMaterial color="#ffffff" roughness={0.9} />
       </instancedMesh>
+      <HoleColors mesh={ref} />
       <instancedMesh
         ref={hit}
         args={[undefined, undefined, HOLES.length]}
@@ -162,6 +163,36 @@ export function Breadboard() {
       <Components />
     </group>
   );
+}
+
+const C_IDLE = new THREE.Color('#3a3a3a'), C_USED = new THREE.Color('#2fb36b'), C_NET = new THREE.Color('#f2b705');
+const isNode = (h: string | null) => !!h && /^(bb:|rail:|zif:|tr\.(5v|gnd|sw\d|led|bcd)|fg\.(out|gnd)$|scope\.ch\d(\.gnd)?$|dmm\.(v|com)$)/.test(h);
+/** Fritzing-style feedback: holes in use turn green; hovering shows every hole on the same electrical node */
+function HoleColors({ mesh }: { mesh: React.MutableRefObject<THREE.InstancedMesh> }) {
+  const wires = useLab((s) => s.wires), comps = useLab((s) => s.comps), hovered = useLab((s) => s.hovered);
+  useLayoutEffect(() => {
+    const m = mesh.current;
+    if (!m) return;
+    const s = useLab.getState();
+    const { nets } = sim(s);
+    const used = new Set<string>();
+    for (const w of wires) {
+      used.add(w.a);
+      used.add(w.b);
+    }
+    for (const c of comps) {
+      if (c.kind === 'IC') {
+        if (!c.socket) for (let p = 1; p <= 14; p++) used.add(icPin(c, p));
+      } else {
+        used.add(c.a);
+        used.add(c.b);
+      }
+    }
+    const hNet = isNode(hovered) ? nets.of(hovered!) : null;
+    HOLES.forEach((id, i) => m.setColorAt(i, hNet && nets.of(id) === hNet ? C_NET : used.has(id) ? C_USED : C_IDLE));
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  }, [wires, comps, hovered]);
+  return null;
 }
 
 function HoverDot() {
@@ -463,7 +494,8 @@ function trainerTexture() {
 
 function Socket({ id }: { id: string }) {
   const p = nodePos(id)!;
-  const col = sockColor(id);
+  const onNet = useLab((s) => isNode(s.hovered) && s.hovered !== id && sim(s).nets.same(s.hovered!, id));
+  const col = onNet ? '#f2b705' : sockColor(id);
   return (
     <group position={[p.x, TR.size[1], p.z]} {...nodeEvents(id)}>
       <mesh position={[0, 0.02, 0]} material={hitMat}>
@@ -624,9 +656,27 @@ export function ClipLeads() {
 }
 
 // ── jumper wires ─────────────────────────────────────────────
+function voltColor(nodeId: string): string {
+  const s = useLab.getState();
+  const { nets, model, digital } = sim(s);
+  const net = nets.of(nodeId);
+  if (nets.same(nodeId, 'tr.gnd') || nets.same(nodeId, 'fg.gnd')) return '#8a9097';
+  const d = digital?.net.get(net);
+  if (d !== undefined) return d ? '#22c55e' : '#8a9097';
+  const sig = model.signal(nodeId);
+  const pk = Math.abs(sig.dc) + sig.h.reduce((a, x) => a + Math.abs(x.amp), 0);
+  const src = model.signal('fg.out');
+  const ref = Math.max(0.05, Math.abs(src.dc) + src.h.reduce((a, x) => a + Math.abs(x.amp), 0));
+  const k = Math.min(1, pk / ref);
+  if (k < 0.02) return '#8a9097';
+  return '#' + new THREE.Color('#8a9097').lerp(new THREE.Color(sig.dc < -0.05 ? '#ef4444' : '#22c55e'), 0.25 + 0.75 * k).getHexString();
+}
+
 export function Wires() {
   const wires = useLab((s) => s.wires);
   const selected = useLab((s) => s.selectedWire);
+  const volts = useLab((s) => s.showVolts);
+  useLab((s) => (volts ? JSON.stringify([s.fg, s.switches, s.comps]) : ''));
   return (
     <group>
       {wires.map((w) => {
@@ -665,7 +715,7 @@ export function Wires() {
               document.body.style.cursor = '';
             }}
           >
-            <meshStandardMaterial color={w.color} roughness={0.45} emissive={selected === w.id ? '#ffb300' : '#000'} emissiveIntensity={0.6} />
+            <meshStandardMaterial color={volts ? voltColor(w.a) : w.color} roughness={0.45} emissive={selected === w.id ? '#ffb300' : volts ? voltColor(w.a) : '#000'} emissiveIntensity={selected === w.id ? 0.6 : volts ? 0.35 : 0} />
           </mesh>
           </group>
         );
@@ -708,14 +758,6 @@ export function Highlighter() {
             <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]} userData={{ pulse: true }}>
               <ringGeometry args={t.startsWith('comp:') ? [0.28, 0.33, 40] : [0.06, 0.09, 32]} />
               <meshBasicMaterial color="#ffb300" toneMapped={false} side={THREE.DoubleSide} />
-            </mesh>
-            <mesh position={[0, 0.28, 0]}>
-              <coneGeometry args={[0.045, 0.14, 12]} />
-              <meshBasicMaterial color="#ffb300" toneMapped={false} />
-            </mesh>
-            <mesh position={[0, 0.16, 0]} rotation={[Math.PI, 0, 0]} userData={{ pulse: true }}>
-              <coneGeometry args={[0.04, 0.12, 12]} />
-              <meshBasicMaterial color="#ffb300" toneMapped={false} />
             </mesh>
           </group>
         );

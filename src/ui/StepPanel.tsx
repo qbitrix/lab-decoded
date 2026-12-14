@@ -51,75 +51,43 @@ export function StepPanel() {
       st.doCheer('Lab complete!', true);
     }
   }, [progress, exp.id]);
+  const open = s.open.steps;
   return (
-    <aside className="side left">
-      <div className="exp-head">
-        <span className={`tag ${exp.category.toLowerCase()}`}>{exp.category}</span>
-        <h2>{exp.title}</h2>
-        <div className="bar"><i style={{ width: `${(progress / exp.steps.length) * 100}%` }} /></div>
-        <span className="muted small">{progress} of {exp.steps.length} steps complete</span>
-        <div className="seg" role="radiogroup" aria-label="Lab mode">
-          <button role="radio" aria-checked={s.mode === 'learn'} className={s.mode === 'learn' ? 'on' : ''} onClick={() => { s.set({ mode: 'learn' }); s.toggle('tutor', true); }}>Learn<small>tutor guides you</small></button>
-          <button role="radio" aria-checked={s.mode === 'practice'} className={s.mode === 'practice' ? 'on' : ''} onClick={() => s.set({ mode: 'practice', guideTargets: [] })}>Practice<small>connect · test · verify</small></button>
-        </div>
-      </div>
-
-      {s.mode === 'practice' ? (
-        <div className="card current">
-          <b>Practice mode</b>
-          <p className="small">Build it your own way. Steps tick off as soon as your bench meets them, with no hints and no camera moves. Ask the tutor any time, or switch to Learn.</p>
-          <button className="btn sm ghost" onClick={() => { s.set({ mode: 'learn' }); s.toggle('tutor', true); }}>Teach me this lab</button>
-        </div>
-      ) : (
-      <div className="card current">
-        <div className="row between">
-          <b>Step {stepIdx + 1}</b>
-          <span className={done[stepIdx] ? 'pill ok' : 'pill'}>{done[stepIdx] ? 'Done' : 'In progress'}</span>
-        </div>
-        <h3>{step.title}</h3>
-        <p className="small muted">Ohmi explains this step at the bottom of the bench. Tap “Why?” there for the reason behind it.</p>
-        <div className="row gap wrap">
-          <button className="btn ghost" onClick={() => s.setStep(stepIdx - 1)} disabled={stepIdx === 0}>Back</button>
-          {'manual' in step.done && !done[stepIdx] ? (
-            <button className="btn primary" onClick={() => { s.markManual(step.id); s.doCheer(`${NICE[stepIdx % NICE.length]} On to step ${Math.min(stepIdx + 2, exp.steps.length)}.`); s.setStep(stepIdx + 1); }}>Mark done</button>
-          ) : (
-            <button className="btn primary" onClick={() => s.setStep(stepIdx + 1)} disabled={stepIdx === exp.steps.length - 1}>Next</button>
-          )}
-          {step.targets.length > 0 && <button className="btn ghost" onClick={() => step.view && s.goView(step.view)}>Show me</button>}
-        </div>
-      </div>
-      )}
-
-
-      <ol className="steps path" ref={listRef}>
-        {exp.steps.map((st, i) => (
-          <li key={st.id} className={`${i === stepIdx ? 'cur' : ''} ${done[i] ? 'done' : ''}`} onClick={() => s.setStep(i)}>
-            <span className="num">{done[i] ? '✓' : i + 1}</span>
-            <span>{st.title}</span>
-          </li>
-        ))}
-      </ol>
-
-      <div className="card">
-        <div className="row between">
-          <b>Readings</b>
-          <span className="muted small">{s.observations.length} recorded</span>
-        </div>
-        <LiveReadout />
-        <button className="btn primary wide" onClick={s.record}>Record reading</button>
-      </div>
-
-      <QuickControls />
-
-      <div className="card">
-        <b>Camera</b>
-        <div className="row gap wrap">
-          {(['bench', 'scope', 'fg', 'dmm', 'breadboard', 'trainer'] as ViewName[]).map((v) => (
-            <button key={v} className="btn sm ghost" onClick={() => s.goView(v)}>{{ bench: 'Bench', scope: 'Scope', fg: 'Generator', dmm: 'Multimeter', breadboard: 'Breadboard', trainer: 'Trainer' }[v]}</button>
+    <aside className={`steps-panel ${open ? 'open' : 'rail'}`} aria-label="Steps">
+      <button className="rail-toggle" onClick={() => s.toggle('steps')} aria-expanded={open} aria-label={open ? 'Collapse steps' : 'Expand steps'} title={open ? 'Collapse' : 'Show steps'}>
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden><path d={open ? 'M15 5l-7 7 7 7' : 'M9 5l7 7-7 7'} fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </button>
+      {!open ? (
+        <ol className="rail-dots" ref={listRef}>
+          {exp.steps.map((st, i) => (
+            <li key={st.id} className={`${i === stepIdx ? 'cur' : ''} ${done[i] ? 'done' : ''}`}>
+              <button onClick={() => s.setStep(i)} title={`${i + 1}. ${st.title}`} aria-label={`Step ${i + 1}: ${st.title}${done[i] ? ' (done)' : ''}`}>{done[i] ? '✓' : i + 1}</button>
+            </li>
           ))}
+        </ol>
+      ) : (
+        <div className="steps-body">
+          <div className="exp-head">
+            <h2>Steps</h2>
+            <div className="bar"><i style={{ width: `${(progress / exp.steps.length) * 100}%` }} /></div>
+            <span className="muted small">{progress} of {exp.steps.length} complete</span>
+          </div>
+          <ol className="steps path" ref={listRef}>
+            {exp.steps.map((st, i) => (
+              <li key={st.id} className={`${i === stepIdx ? 'cur' : ''} ${done[i] ? 'done' : ''}`} onClick={() => s.setStep(i)}>
+                <span className="num">{done[i] ? '✓' : i + 1}</span>
+                <span>{st.title}</span>
+              </li>
+            ))}
+          </ol>
+          <details className="fold" open>
+            <summary>Readings <span className="muted small">{s.observations.length} recorded</span></summary>
+            <LiveReadout />
+            <button className="btn primary wide sm" onClick={s.record}>Record reading</button>
+          </details>
+          <QuickControls />
         </div>
-        <label className="check"><input type="checkbox" checked={s.autoFocus} onChange={(e) => s.set({ autoFocus: e.target.checked })} /> Fly to each step automatically</label>
-      </div>
+      )}
     </aside>
   );
 }
@@ -151,7 +119,7 @@ function QuickControls() {
   const { fg, scope } = s;
   if (s.exp.category === 'Digital')
     return (
-      <details className="card">
+      <details className="fold">
         <summary><b>Trainer switches</b></summary>
         <div className="row gap wrap">
           {s.switches.map((v, i) => (
@@ -161,7 +129,7 @@ function QuickControls() {
       </details>
     );
   return (
-    <details className="card">
+    <details className="fold">
       <summary><b>Instrument quick controls</b></summary>
       <p className="muted small">Same controls as the 3D panels (scroll on a knob, click / right-click to step).</p>
       <div className="qc">

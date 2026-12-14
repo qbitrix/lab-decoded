@@ -108,19 +108,12 @@ export function LabScene() {
         <Lightformer intensity={1.2} position={[-8, 3, 4]} rotation-y={Math.PI / 2} scale={[8, 3, 1]} color="#eaf4ff" />
         <Lightformer intensity={1} position={[8, 3, 4]} rotation-y={-Math.PI / 2} scale={[8, 3, 1]} />
       </Environment>
-      {/* lab wall + whiteboard behind the bench */}
-      <mesh position={[0, 4.5, -6.2]} receiveShadow>
+      {/* plain lab wall behind the bench */}
+      <mesh position={[0, 4.5, -8.1]} receiveShadow>
         <planeGeometry args={[60, 14]} />
-        <meshStandardMaterial color="#e9eef0" roughness={0.95} />
+        <meshStandardMaterial color="#eef1f3" roughness={1} />
       </mesh>
-      <mesh position={[0.5, 3.4, -6.15]}>
-        <planeGeometry args={[9, 3.2]} />
-        <meshStandardMaterial color="#fbfbf9" roughness={0.4} />
-      </mesh>
-      <mesh position={[0.5, 1.75, -6.1]}>
-        <boxGeometry args={[9.2, 0.12, 0.15]} />
-        <meshStandardMaterial color="#9aa3a8" />
-      </mesh>
+
       <hemisphereLight args={['#fff6e8', '#3a2a1c', 0.6]} />
       <directionalLight position={[3, 9, 6]} intensity={1.6} castShadow shadow-mapSize={[2048, 2048]} shadow-camera-left={-10} shadow-camera-right={10} shadow-camera-top={8} shadow-camera-bottom={-8} shadow-bias={-0.0004} />
       <directionalLight position={[-6, 4, 6]} intensity={0.45} />

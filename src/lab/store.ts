@@ -28,7 +28,7 @@ export const DEFAULT_SCOPE: ScopeState = {
 };
 
 export type TutorMsg = { role: 'user' | 'assistant'; text: string; kind?: 'step' | 'ok' | 'warn' };
-export type Panel = 'tutor' | 'drawer' | 'guide' | 'record' | 'library';
+export type Panel = 'tutor' | 'drawer' | 'guide' | 'record' | 'library' | 'steps' | 'parts' | 'quiz';
 /** what the guide character says in reaction to something (step done, lab complete) */
 export type Cheer = { id: number; text: string; big?: boolean };
 type Snapshot = { comps: ComponentDef[]; wires: Wire[] };
@@ -63,6 +63,8 @@ type S = {
   cheer: Cheer | null;
   completedFor: string | null;
   speak: boolean;
+  /** CircuitJS-style colouring: wires glow green with voltage / logic HIGH, grey at 0 V */
+  showVolts: boolean;
   past: Snapshot[];
   future: Snapshot[];
 
@@ -122,7 +124,7 @@ export const useLab = create<S>((set, get) => ({
   selectedWire: null,
   selectedComp: null,
   wireColor: '#e0a100',
-  open: { tutor: true, drawer: false, guide: false, record: false, library: false },
+  open: { tutor: false, drawer: false, guide: false, record: false, library: false, quiz: false, steps: false, parts: typeof window === 'undefined' || window.innerWidth > 900 },
   drawerTab: 'response',
   view: { name: 'bench', seq: 0 },
   autoFocus: true,
@@ -137,6 +139,7 @@ export const useLab = create<S>((set, get) => ({
   cheer: null,
   completedFor: null,
   speak: false,
+  showVolts: false,
   past: [],
   future: [],
 

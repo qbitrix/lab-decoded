@@ -55,6 +55,9 @@ export type Step = {
 
 export type WireDef = { a: NodeId; b: NodeId; color?: string };
 
+/** one multiple-choice question; `answer` is the index of the correct option */
+export type QuizQ = { q: string; options: string[]; answer: number; why: string };
+
 export type ExperimentDef = {
   schema: 1;
   id: string;
@@ -77,6 +80,8 @@ export type ExperimentDef = {
   /** component-selection helper (see calcs.ts registry) */
   design?: { calc: 'rc-cutoff' | 'led-resistor'; params: Record<string, number> };
   initial?: { fg?: Partial<FGState>; scope?: Partial<ScopeState> };
+  /** Virtual-Labs-style self checks: a pretest before the lab, a viva/posttest after it */
+  quiz?: { pre: QuizQ[]; post: QuizQ[] };
   /** reference wiring — used by "Show solution" and as a teacher answer key */
   solution?: WireDef[];
 };

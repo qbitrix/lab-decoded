@@ -13,6 +13,7 @@ import { knobNorm } from './scene/Instrument';
 import { GuideBuddy, FinishCard } from './ui/Ohmi';
 import { ComponentsPanel, Inspector, Toolbar } from './ui/Workbench';
 import { drag, setOrbit } from './lab/drag';
+import { QuizModal } from './ui/Quiz';
 import { dmmRead } from './lab/sim/dmm';
 import { DMM_MODE_LABEL } from './lab/layout';
 import type { Passive } from './lab/types';
@@ -104,19 +105,28 @@ function Hud() {
 
 function TopBar() {
   const s = useLab();
+  const cat = s.exp.category;
   return (
     <header className="top">
       <div className="brand">
-        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden><path d="M2 12h3l2-6 4 12 3-9 2 3h6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /></svg>
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden><path d="M2 12h3l2-6 4 12 3-9 2 3h6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" /></svg>
         <b>Lab Decoded</b>
-        <span className="muted">Electronics lab simulator</span>
+      </div>
+      <button className="exp-chip" onClick={() => s.toggle('library', true)} title="Change experiment">
+        <span className={`tag ${cat.toLowerCase()}`}>{cat}</span>
+        <span className="exp-title">{s.exp.title}</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" /></svg>
+      </button>
+      <div className="seg mini" role="radiogroup" aria-label="Lab mode">
+        <button role="radio" aria-checked={s.mode === 'learn'} className={s.mode === 'learn' ? 'on' : ''} onClick={() => s.set({ mode: 'learn' })} title="Ohmi guides you step by step">Learn</button>
+        <button role="radio" aria-checked={s.mode === 'practice'} className={s.mode === 'practice' ? 'on' : ''} onClick={() => s.set({ mode: 'practice', guideTargets: [] })} title="Connect, test and verify on your own">Practice</button>
       </div>
       <nav className="actions">
-        <button className="btn ghost" onClick={() => s.toggle('library', true)}>Library</button>
-        <button className={`btn ${s.open.guide ? 'on' : 'ghost'}`} onClick={() => s.toggle('guide')}>Instrument basics</button>
-        <button className={`btn ${s.open.drawer ? 'on' : 'ghost'}`} onClick={() => s.toggle('drawer')}>Analysis</button>
-        <button className={`btn ${s.open.tutor ? 'on' : 'ghost'}`} onClick={() => s.toggle('tutor')}>AI tutor</button>
-        <button className="btn primary" onClick={() => s.toggle('record', true)}>Generate lab record</button>
+        <button className={`btn ghost ${s.open.quiz ? 'on' : ''}`} onClick={() => s.toggle('quiz', true)}>Viva prep</button>
+        <button className={`btn ghost ${s.open.guide ? 'on' : ''}`} onClick={() => s.toggle('guide')}>Instruments</button>
+        <button className={`btn ghost ${s.open.drawer ? 'on' : ''}`} onClick={() => s.toggle('drawer')}>Analysis</button>
+        <button className={`btn ghost ${s.open.tutor ? 'on' : ''}`} onClick={() => s.toggle('tutor')}>Ask tutor</button>
+        <button className="btn primary" onClick={() => s.toggle('record', true)}>Lab record</button>
       </nav>
     </header>
   );
@@ -191,6 +201,7 @@ export default function App() {
       <RecordModal />
       <FinishCard />
       <LibraryModal />
+      <QuizModal />
     </div>
   );
 }

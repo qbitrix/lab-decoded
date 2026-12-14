@@ -1,5 +1,7 @@
 # Lab Decoded — 3D Electronics Lab Simulator (MVP)
 
+**Live:** https://qbitrix.github.io/lab-decoded/
+
 A browser lab bench for Digital System Design and Analog Electronic Circuits practicals. A friendly guide character, Ohmi, explains every step (Duolingo-style), and you build like in Tinkercad Circuits: drag parts from the Components panel, drag them to move, and click to wire. It has a weathered wooden bench (textured from a real lab photo), a **Scientech 801C** CRO, a **Scientech 4061** function generator, a breadboard and a **Micro Logic ML-5551 digital IC trainer**, with:
 
 - **Real circuit simulation.** Analog circuits are solved with complex nodal analysis (R, L, C, 50 Ω source, 1 MΩ‖30 pF probes) and Fourier synthesis for square and triangle waves. Whatever the student wires is what the CRO shows, including mistakes. Digital circuits are evaluated gate by gate (74LS00/02/04/08/32/86), with power checks, floating-HIGH inputs and output contention.

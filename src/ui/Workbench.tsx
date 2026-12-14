@@ -1,0 +1,221 @@
+import { useState } from 'react';
+import { useLab } from '../lab/store';
+import { drag } from '../lab/drag';
+import { IC_GATES, IC_NAME, nodeLabel } from '../lab/layout';
+import { eng } from '../lab/sim/calcs';
+import type { ICPart, Passive } from '../lab/types';
+import type { Placing } from '../lab/placement';
+
+// ── part icons (drawn like the Tinkercad component tiles) ────
+const Icon = {
+  R: (
+    <svg viewBox="0 0 64 40" aria-hidden>
+      <line x1="2" y1="20" x2="16" y2="20" stroke="#9aa0a6" strokeWidth="3" />
+      <line x1="48" y1="20" x2="62" y2="20" stroke="#9aa0a6" strokeWidth="3" />
+      <rect x="14" y="11" width="36" height="18" rx="9" fill="#d8c39a" />
+      <rect x="20" y="11" width="4" height="18" fill="#7b3f00" />
+      <rect x="27" y="11" width="4" height="18" fill="#111" />
+      <rect x="34" y="11" width="4" height="18" fill="#d01c1c" />
+      <rect x="42" y="11" width="3" height="18" fill="#c8a23a" />
+    </svg>
+  ),
+  C: (
+    <svg viewBox="0 0 64 40" aria-hidden>
+      <line x1="24" y1="38" x2="24" y2="24" stroke="#9aa0a6" strokeWidth="3" />
+      <line x1="40" y1="38" x2="40" y2="24" stroke="#9aa0a6" strokeWidth="3" />
+      <ellipse cx="32" cy="16" rx="16" ry="12" fill="#d98c1f" />
+      <text x="32" y="20" fontSize="9" textAnchor="middle" fill="#5a3300" fontFamily="Arial">104</text>
+    </svg>
+  ),
+  E: (
+    <svg viewBox="0 0 64 40" aria-hidden>
+      <line x1="26" y1="38" x2="26" y2="30" stroke="#9aa0a6" strokeWidth="3" />
+      <line x1="38" y1="38" x2="38" y2="30" stroke="#9aa0a6" strokeWidth="3" />
+      <rect x="20" y="3" width="24" height="28" rx="5" fill="#1d3f8a" />
+      <rect x="36" y="3" width="5" height="28" fill="#c9d3e6" />
+    </svg>
+  ),
+  IC: (
+    <svg viewBox="0 0 64 40" aria-hidden>
+      {[12, 20, 28, 36, 44, 52].map((x) => <rect key={x} x={x - 2} y="3" width="4" height="7" fill="#b9bcc0" />)}
+      {[12, 20, 28, 36, 44, 52].map((x) => <rect key={'b' + x} x={x - 2} y="30" width="4" height="7" fill="#b9bcc0" />)}
+      <rect x="6" y="9" width="52" height="22" rx="2" fill="#1b1b1d" />
+      <path d="M6 16 a4 4 0 0 1 0 8" fill="#444" />
+    </svg>
+  ),
+};
+
+type Tile = { key: string; label: string; sub: string; icon: keyof typeof Icon; cat: 'Basic' | 'Digital ICs'; placing: Placing };
+const TILES: Tile[] = [
+  { key: 'R', label: 'Resistor', sub: '1 kΩ', icon: 'R', cat: 'Basic', placing: { kind: 'R', value: 1000, orient: 'h' } },
+  { key: 'C', label: 'Capacitor', sub: '100 nF ceramic', icon: 'C', cat: 'Basic', placing: { kind: 'C', value: 100e-9, orient: 'h' } },
+  { key: 'E', label: 'Electrolytic', sub: '10 µF', icon: 'E', cat: 'Basic', placing: { kind: 'C', value: 10e-6, orient: 'h' } },
+  ...(['7400', '7402', '7404', '7408', '7432', '7486'] as ICPart[]).map((part) => ({ key: part, label: part, sub: IC_NAME[part].replace('Quad 2-input ', '').replace('Hex ', ''), icon: 'IC' as const, cat: 'Digital ICs' as const, placing: { kind: 'IC' as const, part, orient: 'h' as const } })),
+];
+
+/** Tinkercad-style "Components" panel: drag a tile onto the bench (or click it, then click a hole) */
+export function ComponentsPanel() {
+  const [q, setQ] = useState('');
+  const [cat, setCat] = useState<'All' | 'Basic' | 'Digital ICs'>('All');
+  const placing = useLab((s) => s.placing);
+  const tiles = TILES.filter((t) => (cat === 'All' || t.cat === cat) && `${t.label} ${t.sub}`.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <aside className="side right" aria-label="Components">
+      <h3>Components</h3>
+      <select value={cat} onChange={(e) => setCat(e.target.value as any)} aria-label="Component category">
+        <option>All</option>
+        <option>Basic</option>
+        <option>Digital ICs</option>
+      </select>
+      <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search components" />
+      <div className="tiles">
+        {tiles.map((t) => (
+          <button
+            key={t.key}
+            className={`ctile ${placing && !placing.from && placing.kind === t.placing.kind && placing.part === t.placing.part && placing.value === t.placing.value ? 'on' : ''}`}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              drag.start = { x: e.clientX, y: e.clientY };
+              drag.moved = false;
+              useLab.getState().startPlacing({ ...t.placing, dragging: true });
+            }}
+            title={`Drag ${t.label} onto the breadboard`}
+          >
+            {Icon[t.icon]}
+            <b>{t.label}</b>
+            <small>{t.sub}</small>
+          </button>
+        ))}
+      </div>
+      <p className="muted small tip">Drag a part onto the breadboard. Drag placed parts to move them. Click two holes or sockets to draw a wire.</p>
+      <div className="instr-note">
+        <b>On the bench</b>
+        <span>CRO · Function generator · Multimeter · Breadboard · ML-5551 trainer</span>
+      </div>
+    </aside>
+  );
+}
+
+const RU: [string, number][] = [['Ω', 1], ['kΩ', 1e3], ['MΩ', 1e6]];
+const CU: [string, number][] = [['pF', 1e-12], ['nF', 1e-9], ['µF', 1e-6]];
+function pickUnit(v: number, units: [string, number][]) {
+  let u = units[0];
+  for (const x of units) if (v >= x[1] * 0.999) u = x;
+  return u;
+}
+
+function ValueField({ c }: { c: Passive }) {
+  const setCompValue = useLab((s) => s.setCompValue);
+  const units = c.kind === 'R' ? RU : CU;
+  const [u, setU] = useState(pickUnit(c.value, units));
+  const [txt, setTxt] = useState(String(+(c.value / u[1]).toPrecision(4)));
+  const commit = (t = txt, unit = u) => {
+    const n = parseFloat(t);
+    if (isFinite(n) && n > 0) setCompValue(c.id, n * unit[1]);
+  };
+  return (
+    <div className="vf">
+      <input type="number" min="0" step="any" value={txt} onChange={(e) => setTxt(e.target.value)} onBlur={() => commit()} onKeyDown={(e) => e.key === 'Enter' && commit()} aria-label={`${c.id} value`} />
+      <select
+        value={u[0]}
+        onChange={(e) => {
+          const nu = units.find((x) => x[0] === e.target.value)!;
+          setU(nu);
+          commit(txt, nu);
+        }}
+        aria-label="Unit"
+      >
+        {units.map((x) => <option key={x[0]}>{x[0]}</option>)}
+      </select>
+    </div>
+  );
+}
+
+/** Tinkercad-style inspector for the selected part or wire */
+export function Inspector() {
+  const id = useLab((s) => s.selectedComp), wid = useLab((s) => s.selectedWire), comps = useLab((s) => s.comps), wires = useLab((s) => s.wires);
+  const st = useLab.getState;
+  const c = comps.find((x) => x.id === id);
+  const w = wires.find((x) => x.id === wid);
+  if (w)
+    return (
+      <div className="inspector">
+        <div className="row between"><b>Wire</b><button className="icon-btn" onClick={() => st().set({ selectedWire: null })} aria-label="Close">×</button></div>
+        <p className="small muted">{nodeLabel(w.a)} → {nodeLabel(w.b)}</p>
+        <label className="field">Colour</label>
+        <div className="swatches">
+          {WIRE_COLORS.map((col) => (
+            <button key={col} aria-label={`colour ${col}`} className={w.color === col ? 'on' : ''} style={{ background: col }} onClick={() => { st().snapshot(); st().set({ wires: st().wires.map((x) => (x.id === w.id ? { ...x, color: col } : x)) }); }} />
+          ))}
+        </div>
+        <button className="btn sm ghost" onClick={() => st().removeWire(w.id)}>Delete wire</button>
+      </div>
+    );
+  if (!c) return null;
+  return (
+    <div className="inspector">
+      <div className="row between"><b>{c.id}</b><button className="icon-btn" onClick={() => st().set({ selectedComp: null })} aria-label="Close">×</button></div>
+      {c.kind === 'IC' ? (
+        <>
+          <label className="field">Part
+            <select value={c.part} onChange={(e) => { st().snapshot(); st().set({ comps: st().comps.map((x) => (x.id === c.id ? { ...x, part: e.target.value as ICPart } : x)) }); }}>
+              {(Object.keys(IC_NAME) as ICPart[]).map((p) => <option key={p} value={p}>{p} · {IC_NAME[p]}</option>)}
+            </select>
+          </label>
+          <ul className="small pinout">
+            <li>VCC = pin 14, GND = pin 7</li>
+            {IC_GATES[c.part].gates.map((g, i) => <li key={i}>Gate {i + 1}: {g.slice(0, -1).join(', ')} → {g[g.length - 1]}</li>)}
+          </ul>
+          <p className="muted small">{c.socket ? `In trainer IC socket ${c.socket} (notch up, pin 1 top-left).` : `On the breadboard, pin 1 at ${c.pin1!.split(':').slice(1).join('')} (notch left).`}</p>
+        </>
+      ) : (
+        <>
+          <label className="field">{c.kind === 'R' ? 'Resistance' : c.kind === 'C' ? 'Capacitance' : 'Inductance'}</label>
+          <ValueField key={c.id + c.value} c={c} />
+          <p className="muted small">{nodeLabel(c.a)} ↔ {nodeLabel(c.b)} · {eng(c.value, c.kind === 'R' ? 'Ω' : 'F')}</p>
+        </>
+      )}
+      <div className="row gap wrap">
+        {c.kind !== 'IC' && <button className="btn sm" onClick={() => st().rotateComp(c.id)}>Rotate</button>}
+        <button className="btn sm" onClick={() => st().moveComp(c.id)}>Move</button>
+        <button className="btn sm ghost" onClick={() => st().deleteComp(c.id)}>Delete</button>
+      </div>
+    </div>
+  );
+}
+
+export const WIRE_COLORS = ['#e0a100', '#c62828', '#222222', '#2f86c9', '#2f9a4e', '#7b3fa0', '#f5f5f5'];
+
+const I = {
+  rot: <path d="M17 4a9 9 0 1 0 4 7M17 4v5h-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />,
+  del: <path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" />,
+  undo: <path d="M9 7H4V2M4 7a9 9 0 1 1 2 9" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />,
+  redo: <path d="M15 7h5V2M20 7a9 9 0 1 0-2 9" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />,
+};
+
+/** Tinkercad-style top toolbar over the canvas */
+export function Toolbar() {
+  const s = useLab();
+  const canRotate = !!s.placing || (!!s.selectedComp && s.comps.find((c) => c.id === s.selectedComp)?.kind !== 'IC');
+  const canDelete = !!s.selectedComp || !!s.selectedWire;
+  return (
+    <div className="toolbar3d" role="toolbar" aria-label="Edit">
+      <button className="tb" disabled={!canRotate} onClick={() => (s.placing ? s.rotatePlacing() : s.selectedComp && s.rotateComp(s.selectedComp))} title="Rotate (R)" aria-label="Rotate"><svg viewBox="0 0 24 24">{I.rot}</svg></button>
+      <button className="tb" disabled={!canDelete} onClick={() => (s.selectedWire ? s.removeWire(s.selectedWire) : s.selectedComp && s.deleteComp(s.selectedComp))} title="Delete (Del)" aria-label="Delete"><svg viewBox="0 0 24 24">{I.del}</svg></button>
+      <span className="sep" />
+      <button className="tb" disabled={!s.past.length} onClick={s.undo} title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 24 24">{I.undo}</svg></button>
+      <button className="tb" disabled={!s.future.length} onClick={s.redo} title="Redo (Ctrl+Y)" aria-label="Redo"><svg viewBox="0 0 24 24">{I.redo}</svg></button>
+      <span className="sep" />
+      <span className="small muted">Wire</span>
+      <div className="swatches inline">
+        {WIRE_COLORS.map((c) => (
+          <button key={c} aria-label={`new wire colour ${c}`} className={s.wireColor === c ? 'on' : ''} style={{ background: c }} onClick={() => s.set({ wireColor: c })} />
+        ))}
+      </div>
+      <span className="sep" />
+      <button className="btn sm ghost" onClick={s.clearWires} disabled={!s.wires.length}>Clear wires</button>
+      <button className="btn sm ghost" onClick={s.applySolution} title="Teacher answer key">Show solution</button>
+      <button className="btn sm ghost" onClick={() => s.goView('bench')}>Fit view</button>
+    </div>
+  );
+}

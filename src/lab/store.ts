@@ -1,0 +1,409 @@
+import { create } from 'zustand';
+import type { ComponentDef, Condition, ExperimentDef, FGState, Observation, ScopeState, ViewName, Wire } from './types';
+import { BUILTIN } from './experiments';
+import { FG_RANGES, TDIV, VDIV, DMM_MODES, type DmmMode } from './layout';
+import { planPlacement, nextId, type Placing } from './placement';
+import { drag } from './drag';
+import { buildNets, Nets } from './sim/netlist';
+import { AnalogModel, fgFreq, fgVpp, mag, arg, sigStats } from './sim/analog';
+import { evalDigital, type DigitalResult } from './sim/digital';
+
+export const DEFAULT_FG: FGState = { power: true, waveform: 'sine', rangeIdx: 3, vernier: 0.413, amp: 0.2, offset: 0, duty: 0.5, atten: 0, menu: 0 };
+export const DEFAULT_SCOPE: ScopeState = {
+  power: true,
+  ch1: { vdivIdx: 9, coupling: 'AC', yshift: 1.6 },
+  ch2: { vdivIdx: 9, coupling: 'AC', yshift: -1.6 },
+  timeIdx: 9,
+  dual: true,
+  chSel: 1,
+  xy: false,
+  x10: false,
+  autoLevel: true,
+  level: 0,
+  slope: 1,
+  xshift: 0,
+  intensity: 0.75,
+  focus: 0.5,
+  invert2: false,
+};
+
+export type TutorMsg = { role: 'user' | 'assistant'; text: string; kind?: 'step' | 'ok' | 'warn' };
+export type Panel = 'tutor' | 'drawer' | 'guide' | 'record' | 'library';
+/** what the guide character says in reaction to something (step done, lab complete) */
+export type Cheer = { id: number; text: string; big?: boolean };
+type Snapshot = { comps: ComponentDef[]; wires: Wire[] };
+
+type S = {
+  exp: ExperimentDef;
+  comps: ComponentDef[];
+  wires: Wire[];
+  fg: FGState;
+  scope: ScopeState;
+  switches: boolean[];
+  stepIdx: number;
+  manualDone: Record<string, boolean>;
+  observations: Observation[];
+  pending: string | null;
+  hovered: string | null;
+  selectedWire: string | null;
+  selectedComp: string | null;
+  wireColor: string;
+  open: Record<Panel, boolean>;
+  drawerTab: string;
+  view: { name: ViewName; seq: number };
+  autoFocus: boolean;
+  guideTargets: string[];
+  cursors: [number, number];
+  tutor: TutorMsg[];
+  tutorBusy: boolean;
+  toast: string | null;
+  dmmMode: DmmMode;
+  placing: Placing | null;
+  mode: 'learn' | 'practice';
+  cheer: Cheer | null;
+  completedFor: string | null;
+  speak: boolean;
+  past: Snapshot[];
+  future: Snapshot[];
+
+  doCheer: (text: string, big?: boolean) => void;
+  snapshot: () => void;
+  undo: () => void;
+  redo: () => void;
+  startPlacing: (p: Placing) => void;
+  rotatePlacing: () => void;
+  cancelPlacing: () => void;
+  dropPlacing: (node: string | null) => void;
+  deleteComp: (id: string) => void;
+  moveComp: (id: string, dragging?: boolean) => void;
+  rotateComp: (id: string) => void;
+
+  loadExperiment: (e: ExperimentDef, keepWires?: boolean) => void;
+  clickNode: (id: string) => void;
+  removeWire: (id: string) => void;
+  undoWire: () => void;
+  clearWires: () => void;
+  applySolution: () => void;
+  setCompValue: (id: string, v: number) => void;
+  control: (id: string, delta: number) => void;
+  setFG: (p: Partial<FGState>) => void;
+  setScope: (p: Partial<ScopeState>) => void;
+  setCh: (ch: 1 | 2, p: Partial<ScopeState['ch1']>) => void;
+  toggleSwitch: (i: number) => void;
+  setStep: (i: number) => void;
+  markManual: (id: string) => void;
+  record: () => void;
+  clearObservations: () => void;
+  toggle: (p: Panel, v?: boolean) => void;
+  setDrawerTab: (t: string) => void;
+  goView: (v: ViewName) => void;
+  say: (m: TutorMsg) => void;
+  setTutorBusy: (b: boolean) => void;
+  showToast: (t: string) => void;
+  set: (p: Partial<S>) => void;
+};
+
+const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
+let wid = 0;
+const nid = () => `w${Date.now().toString(36)}${(wid++).toString(36)}`;
+
+export const useLab = create<S>((set, get) => ({
+  exp: BUILTIN[0],
+  comps: structuredClone(BUILTIN[0].components),
+  wires: [],
+  fg: { ...DEFAULT_FG, ...BUILTIN[0].initial?.fg },
+  scope: { ...DEFAULT_SCOPE, ...BUILTIN[0].initial?.scope },
+  switches: Array(8).fill(false),
+  stepIdx: 0,
+  manualDone: {},
+  observations: [],
+  pending: null,
+  hovered: null,
+  selectedWire: null,
+  selectedComp: null,
+  wireColor: '#e0a100',
+  open: { tutor: true, drawer: false, guide: false, record: false, library: false },
+  drawerTab: 'response',
+  view: { name: 'bench', seq: 0 },
+  autoFocus: true,
+  guideTargets: [],
+  cursors: [2, 6],
+  tutor: [],
+  tutorBusy: false,
+  toast: null,
+  dmmMode: 'OFF',
+  placing: null,
+  mode: 'learn',
+  cheer: null,
+  completedFor: null,
+  speak: false,
+  past: [],
+  future: [],
+
+  doCheer: (text, big) => set({ cheer: { id: Date.now(), text, big } }),
+  snapshot: () => set((s) => ({ past: [...s.past.slice(-60), { comps: s.comps, wires: s.wires }], future: [] })),
+  undo: () =>
+    set((s) => {
+      const prev = s.past[s.past.length - 1];
+      if (!prev) return {};
+      return { past: s.past.slice(0, -1), future: [{ comps: s.comps, wires: s.wires }, ...s.future], comps: prev.comps, wires: prev.wires, selectedComp: null, selectedWire: null };
+    }),
+  redo: () =>
+    set((s) => {
+      const nx = s.future[0];
+      if (!nx) return {};
+      return { future: s.future.slice(1), past: [...s.past, { comps: s.comps, wires: s.wires }], comps: nx.comps, wires: nx.wires, selectedComp: null, selectedWire: null };
+    }),
+  startPlacing: (p) => set({ placing: p, pending: null, selectedComp: null, selectedWire: null }),
+  rotatePlacing: () => set((s) => (s.placing ? { placing: { ...s.placing, orient: s.placing.orient === 'h' ? 'v' : 'h' } } : {})),
+  cancelPlacing: () => {
+    const p = get().placing;
+    if (p?.from) set((s) => ({ comps: [...s.comps, p.from!], placing: null }));
+    else set({ placing: null });
+  },
+  dropPlacing: (node) => {
+    const { placing, comps, snapshot, showToast } = get();
+    if (!placing) return;
+    const plan = planPlacement(placing, node, comps);
+    if (!plan) {
+      get().cancelPlacing();
+      if (node) showToast(placing.kind === 'IC' ? 'Drop an IC on a breadboard hole or an empty trainer IC socket.' : 'Drop it on a breadboard hole or rail.');
+      return;
+    }
+    // history: the snapshot before the move/insert (a moved part is put back first)
+    if (placing.from) set((s) => ({ comps: [...s.comps, placing.from!] }));
+    snapshot();
+    const base = placing.from ? get().comps.filter((c) => c.id !== placing.from!.id) : get().comps;
+    const cid = placing.from?.id ?? nextId(placing.kind === 'IC' ? 'U' : placing.kind, comps);
+    set({ comps: [...base, { ...plan, id: cid, ...(placing.from && 'adjustable' in placing.from ? { adjustable: placing.from.adjustable } : {}) } as ComponentDef], placing: null, selectedComp: cid });
+  },
+  deleteComp: (id) => {
+    get().snapshot();
+    set((s) => ({ comps: s.comps.filter((c) => c.id !== id), selectedComp: null }));
+  },
+  moveComp: (id, dragging) => {
+    const c = get().comps.find((x) => x.id === id);
+    if (!c) return;
+    const orient: 'h' | 'v' = c.kind !== 'IC' && c.a.startsWith('bb:') && c.b.startsWith('bb:') && c.a.split(':')[1] === c.b.split(':')[1] ? 'v' : 'h';
+    set((s) => ({
+      comps: s.comps.filter((x) => x.id !== id),
+      selectedComp: null,
+      placing: c.kind === 'IC' ? { kind: 'IC', part: c.part, orient: 'h', from: c, dragging } : { kind: c.kind as 'R' | 'C', value: c.value, orient, from: c, dragging },
+    }));
+  },
+  rotateComp: (id) => {
+    const c = get().comps.find((x) => x.id === id);
+    if (!c || c.kind === 'IC') return;
+    const orient: 'h' | 'v' = c.a.startsWith('bb:') && c.b.startsWith('bb:') && c.a.split(':')[1] === c.b.split(':')[1] ? 'h' : 'v';
+    const plan = planPlacement({ kind: c.kind as 'R' | 'C', value: c.value, orient }, c.a, get().comps.filter((x) => x.id !== id));
+    if (!plan) return;
+    get().snapshot();
+    set((s) => ({ comps: s.comps.map((x) => (x.id === id ? ({ ...x, ...plan, id } as ComponentDef) : x)) }));
+  },
+
+  loadExperiment: (e, keepWires) =>
+    set({
+      exp: e,
+      comps: structuredClone(e.components),
+      wires: keepWires && e.solution ? e.solution.map((w) => ({ id: nid(), a: w.a, b: w.b, color: w.color ?? '#e0a100' })) : [],
+      fg: { ...DEFAULT_FG, ...e.initial?.fg },
+      scope: { ...DEFAULT_SCOPE, ...e.initial?.scope },
+      switches: Array(8).fill(false),
+      stepIdx: 0,
+      manualDone: {},
+      observations: [],
+      pending: null,
+      selectedWire: null,
+      selectedComp: null,
+      drawerTab: e.category === 'Analog' ? 'response' : 'truth',
+      tutor: [],
+      guideTargets: [],
+      placing: null,
+      completedFor: null,
+      cheer: null,
+      past: [],
+      future: [],
+      dmmMode: 'OFF',
+      view: { name: 'bench', seq: get().view.seq + 1 },
+    }),
+
+  clickNode: (id) => {
+    if (Date.now() < drag.suppressUntil) return;
+    const { pending, wires, wireColor, placing, comps } = get();
+    if (placing) return get().dropPlacing(id);
+    void comps;
+    if (!pending) return set({ pending: id, selectedWire: null });
+    if (pending === id) return set({ pending: null });
+    const exists = wires.some((w) => (w.a === pending && w.b === id) || (w.b === pending && w.a === id));
+    if (exists) return set({ pending: null });
+    const color = pending.startsWith('fg.gnd') || pending.endsWith('.gnd') || id.endsWith('.gnd') ? '#222' : pending === 'fg.out' || id === 'fg.out' ? '#c62828' : wireColor;
+    get().snapshot();
+    set({ wires: [...wires, { id: nid(), a: pending, b: id, color }], pending: null });
+  },
+  removeWire: (id) => {
+    get().snapshot();
+    set((s) => ({ wires: s.wires.filter((w) => w.id !== id), selectedWire: null }));
+  },
+  undoWire: () => get().undo(),
+  clearWires: () => {
+    get().snapshot();
+    set({ wires: [], selectedWire: null, pending: null });
+  },
+  applySolution: () => {
+    const e = get().exp;
+    if (!e.solution) return;
+    get().snapshot();
+    set({ wires: e.solution.map((w) => ({ id: nid(), a: w.a, b: w.b, color: w.color ?? '#e0a100' })), pending: null });
+  },
+  setCompValue: (id, v) => set((s) => ({ past: [...s.past.slice(-60), { comps: s.comps, wires: s.wires }], future: [], comps: s.comps.map((c) => (c.id === id && c.kind !== 'IC' ? { ...c, value: v } : c)) })),
+
+  control: (id, d) => {
+    const { fg, scope, setFG, setScope, setCh, showToast } = get();
+    switch (id) {
+      // function generator
+      case 'fg.btn.power': return setFG({ power: !fg.power });
+      case 'fg.btn.function': return setFG({ waveform: fg.waveform === 'sine' ? 'square' : fg.waveform === 'square' ? 'triangle' : 'sine' });
+      case 'fg.btn.range': return setFG({ rangeIdx: (fg.rangeIdx + (d < 0 ? FG_RANGES.length - 1 : 1)) % FG_RANGES.length });
+      case 'fg.btn.atten': return setFG({ atten: fg.atten === 0 ? 20 : fg.atten === 20 ? 40 : 0 });
+      case 'fg.btn.menu': return setFG({ menu: (fg.menu + 1) % 3 });
+      case 'fg.btn.mod': return showToast('Modulation (AM/FM) is not used in these experiments — it stays Off.');
+      case 'fg.knob.freq': return setFG({ vernier: clamp(fg.vernier * Math.pow(1.025, d), 0.033, 1) });
+      case 'fg.knob.amp': return setFG({ amp: clamp(fg.amp + d * 0.005, 0, 1) });
+      case 'fg.knob.offset': return setFG({ offset: clamp(Math.round((fg.offset + d * 0.02) * 100) / 100, -1, 1) });
+      case 'fg.knob.duty': return setFG({ duty: clamp(fg.duty + d * 0.02, 0.1, 0.9) });
+      // oscilloscope
+      case 'dmm.dial': {
+        const i = DMM_MODES.indexOf(get().dmmMode);
+        return set({ dmmMode: DMM_MODES[(i + (d < 0 ? DMM_MODES.length - 1 : 1)) % DMM_MODES.length] });
+      }
+      case 'scope.btn.power': return setScope({ power: !scope.power });
+      case 'scope.btn.xy': return setScope({ xy: !scope.xy });
+      case 'scope.btn.x10': return setScope({ x10: !scope.x10 });
+      case 'scope.btn.chsel': return setScope({ chSel: scope.chSel === 1 ? 2 : 1 });
+      case 'scope.btn.mono': return setScope({ dual: !scope.dual });
+      case 'scope.btn.slope': return setScope({ slope: scope.slope === 1 ? -1 : 1 });
+      case 'scope.btn.autolevel': return setScope({ autoLevel: !scope.autoLevel });
+      case 'scope.btn.invert2': return setScope({ invert2: !scope.invert2 });
+      case 'scope.btn.comptest': return showToast('Component tester mode is not simulated in this MVP.');
+      case 'scope.btn.ch1acdc': return setCh(1, { coupling: scope.ch1.coupling === 'AC' ? 'DC' : 'AC' });
+      case 'scope.btn.ch2acdc': return setCh(2, { coupling: scope.ch2.coupling === 'AC' ? 'DC' : 'AC' });
+      case 'scope.btn.ch1gnd': return setCh(1, { coupling: scope.ch1.coupling === 'GND' ? 'DC' : 'GND' });
+      case 'scope.btn.ch2gnd': return setCh(2, { coupling: scope.ch2.coupling === 'GND' ? 'DC' : 'GND' });
+      case 'scope.knob.ch1': return setCh(1, { vdivIdx: clamp(scope.ch1.vdivIdx - Math.sign(d), 0, VDIV.length - 1) });
+      case 'scope.knob.ch2': return setCh(2, { vdivIdx: clamp(scope.ch2.vdivIdx - Math.sign(d), 0, VDIV.length - 1) });
+      case 'scope.knob.timediv': return setScope({ timeIdx: clamp(scope.timeIdx - Math.sign(d), 0, TDIV.length - 1) });
+      case 'scope.knob.yshift1': return setCh(1, { yshift: clamp(scope.ch1.yshift + d * 0.1, -4, 4) });
+      case 'scope.knob.yshift2': return setCh(2, { yshift: clamp(scope.ch2.yshift + d * 0.1, -4, 4) });
+      case 'scope.knob.level': return setScope({ level: clamp(scope.level + d * 0.04, -1, 1), autoLevel: false });
+      case 'scope.knob.xshift': return setScope({ xshift: clamp(scope.xshift + d * 0.1, -5, 5) });
+      case 'scope.knob.intensity': return setScope({ intensity: clamp(scope.intensity + d * 0.05, 0.1, 1) });
+      case 'scope.knob.focus': return setScope({ focus: clamp(scope.focus + d * 0.05, 0, 1) });
+      case 'scope.knob.tbvar': return showToast('TB Var is locked at CAL so Time/Div readings stay calibrated.');
+    }
+  },
+  setFG: (p) => set((s) => ({ fg: { ...s.fg, ...p } })),
+  setScope: (p) => set((s) => ({ scope: { ...s.scope, ...p } })),
+  setCh: (ch, p) => set((s) => ({ scope: { ...s.scope, [ch === 1 ? 'ch1' : 'ch2']: { ...s.scope[ch === 1 ? 'ch1' : 'ch2'], ...p } } })),
+  toggleSwitch: (i) => set((s) => ({ switches: s.switches.map((v, k) => (k === i ? !v : v)) })),
+  setStep: (i) => set((s) => ({ stepIdx: clamp(i, 0, s.exp.steps.length - 1) })),
+  markManual: (id) => set((s) => ({ manualDone: { ...s.manualDone, [id]: true } })),
+  record: () => {
+    const s = get();
+    const r = readings(s);
+    let obs: Observation;
+    if (s.exp.category === 'Digital' && r.digital && s.exp.digital) {
+      const data: Record<string, number | string> = {};
+      s.exp.digital.inputs.forEach((x) => (data[x.label] = s.switches[Number(x.node.slice(5)) - 1] ? 1 : 0));
+      s.exp.digital.outputs.forEach((x) => (data[x.label] = r.digital!.led[Number(x.node.slice(6)) - 1] ? 1 : 0));
+      const key = s.exp.digital.inputs.map((x) => data[x.label]).join('');
+      obs = { id: key, kind: 'digital', data };
+      set({ observations: [...s.observations.filter((o) => o.id !== key), obs].sort((a, b) => a.id.localeCompare(b.id)) });
+      return s.showToast(`Recorded ${Object.entries(data).map(([k, v]) => `${k}=${v}`).join('  ')}`);
+    }
+    const f = fgFreq(s.fg);
+    obs = {
+      id: `${Math.round(f)}`,
+      kind: 'analog',
+      data: { f, vin: r.ch1.pp, vout: r.ch2.pp, gainDb: r.ch1.pp > 1e-6 ? 20 * Math.log10(r.ch2.pp / r.ch1.pp) : NaN, phase: r.phaseDeg ?? NaN },
+    };
+    set({ observations: [...s.observations.filter((o) => o.id !== obs.id), obs].sort((a, b) => Number(a.data.f) - Number(b.data.f)) });
+    s.showToast(`Recorded f = ${f.toFixed(f < 100 ? 1 : 0)} Hz, Vin = ${r.ch1.pp.toFixed(2)} Vpp, Vout = ${r.ch2.pp.toFixed(2)} Vpp`);
+  },
+  clearObservations: () => set({ observations: [] }),
+  toggle: (p, v) => set((s) => ({ open: { ...s.open, [p]: v ?? !s.open[p] } })),
+  setDrawerTab: (t) => set({ drawerTab: t }),
+  goView: (v) => set((s) => ({ view: { name: v, seq: s.view.seq + 1 } })),
+  say: (m) => set((s) => ({ tutor: [...s.tutor, m] })),
+  setTutorBusy: (b) => set({ tutorBusy: b }),
+  showToast: (t) => {
+    set({ toast: t });
+    setTimeout(() => get().toast === t && set({ toast: null }), 3200);
+  },
+  set: (p) => set(p),
+}));
+
+// ── derived values ───────────────────────────────────────────
+type Snap = Pick<S, 'wires' | 'comps' | 'fg' | 'scope' | 'switches' | 'exp'> & { dmmMode?: DmmMode };
+let memo: { key: string; nets: Nets; model: AnalogModel; digital: DigitalResult | null } | null = null;
+export function sim(s: Snap) {
+  const key = JSON.stringify([s.wires, s.comps, s.fg, s.switches]);
+  if (memo?.key === key) return memo;
+  const nets = buildNets(s.wires, s.comps);
+  const model = new AnalogModel(nets, s.comps, s.fg);
+  const digital = s.comps.some((c) => c.kind === 'IC') || s.wires.some((w) => w.a.startsWith('tr.') || w.b.startsWith('tr.')) ? evalDigital(nets, s.comps, s.switches) : null;
+  memo = { key, nets, model, digital };
+  return memo;
+}
+
+export function readings(s: Snap) {
+  const { model, digital, nets } = sim(s);
+  const c1 = model.signal('scope.ch1'), c2 = model.signal('scope.ch2');
+  const r1 = model.volt(nets.of('scope.ch1'), model.spec.f), r2 = model.volt(nets.of('scope.ch2'), model.spec.f);
+  const phaseDeg = mag(r1) > 1e-9 && mag(r2) > 1e-9 ? (((arg(r2) - arg(r1)) * 180) / Math.PI + 540) % 360 - 180 : null;
+  return { sig1: c1, sig2: c2, ch1: sigStats(c1), ch2: sigStats(c2), f: model.spec.f, phaseDeg, digital };
+}
+
+export function getSetting(s: Snap, key: string): any {
+  const { fg, scope } = s;
+  const map: Record<string, any> = {
+    'fg.waveform': fg.waveform,
+    'fg.freq': fgFreq(fg),
+    'fg.vpp': fgVpp(fg),
+    'fg.atten': fg.atten,
+    'fg.power': fg.power,
+    'scope.ch1.coupling': scope.ch1.coupling,
+    'scope.ch2.coupling': scope.ch2.coupling,
+    'scope.ch1.vdiv': VDIV[scope.ch1.vdivIdx],
+    'scope.ch2.vdiv': VDIV[scope.ch2.vdivIdx],
+    'scope.timeDiv': TDIV[scope.timeIdx],
+    'scope.autoLevel': scope.autoLevel,
+    'scope.dual': scope.dual,
+    'scope.xy': scope.xy,
+    'dmm.mode': s.dmmMode,
+  };
+  if (key.startsWith('sw')) return s.switches[Number(key.slice(2)) - 1];
+  return map[key];
+}
+
+export function checkCond(c: Condition, s: Snap & { observations: Observation[]; manualDone: Record<string, boolean> }, stepId: string): boolean {
+  if ('connect' in c) return sim(s).nets.same(c.connect[0], c.connect[1]);
+  if ('setting' in c) {
+    const v = getSetting(s, c.setting);
+    if (c.eq !== undefined && v !== c.eq) return false;
+    if (c.min !== undefined && !(v >= c.min)) return false;
+    if (c.max !== undefined && !(v <= c.max)) return false;
+    return true;
+  }
+  if ('recorded' in c) return s.observations.length >= c.recorded;
+  if ('all' in c) return c.all.every((x) => checkCond(x, s, stepId));
+  if ('any' in c) return c.any.some((x) => checkCond(x, s, stepId));
+  if ('manual' in c) return !!s.manualDone[stepId];
+  return false;
+}
+
+/** list the leaf conditions of a step that are not yet satisfied (for tutor diagnostics) */
+export function unmet(c: Condition, s: Parameters<typeof checkCond>[1], stepId: string): Condition[] {
+  if ('all' in c) return c.all.flatMap((x) => unmet(x, s, stepId));
+  if ('any' in c) return c.any.some((x) => checkCond(x, s, stepId)) ? [] : [c];
+  return checkCond(c, s, stepId) ? [] : [c];
+}

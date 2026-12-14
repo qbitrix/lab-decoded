@@ -358,3 +358,5 @@ main { grid-template-columns: auto minmax(0, 1fr) auto !important; }
 .exp-chip { flex: 0 1 auto; }
 .seg.mini { display: inline-flex !important; grid-template-columns: none; width: auto; flex: none; }
 .seg.mini button { flex: none; width: auto; }
+
+.lib-group { margin: 10px 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #667); }

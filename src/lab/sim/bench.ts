@@ -92,14 +92,14 @@ export class SpiceModel implements Model {
     const fEst = xtal || 1 / (2 * Math.PI * 1e3 * (isFinite(minC) ? minC : 1e-8) * 2.45);
     const spp = xtal ? 40 : 120;
     const dt = 1 / (fEst * spp);
-    const tStop = xtal ? 2.5e-3 : 300 / fEst;
+    const tStop = xtal ? 2.5e-3 : 900 / fEst;
     // watch the transistor's collector (or the MOSFET's drain)
     const win = Math.round(10 * spp);
     let k = 0, lo = Infinity, hi = -Infinity, prevAmp = -1, stable = 0;
     const tr = c.transient({
       dt,
       tStop,
-      record: 4 / fEst,
+      record: 8 / fEst,
       trap: true,
       kick: true,
       until: (t, V) => {
@@ -124,7 +124,7 @@ export class SpiceModel implements Model {
     if (amp < 0.02) return; // did not oscillate → stays a DC solution
     const cr: number[] = [];
     for (let i = 1; i < xs.length; i++) if (xs[i - 1] < mean && xs[i] >= mean) cr.push(i);
-    if (cr.length < 3) return;
+    if (cr.length < 2) return;
     const i0 = cr[cr.length - 2], i1 = cr[cr.length - 1];
     this.rec = { v: tr.v.slice(i0, i1) };
     this.f = 1 / ((i1 - i0) * dt);
@@ -139,8 +139,11 @@ export class SpiceModel implements Model {
     if (i === undefined || i < 0) s = { f: this.f, dc: 0, h: [] };
     else if (!this.rec) s = { f: this.f, dc: this.Vop[i], h: [] };
     else {
-      const fr = fourier(this.rec.v.map((v) => v[i]), 48);
-      s = { f: this.f, dc: fr.dc, h: fr.h };
+      const N = 48;
+      const fr = fourier(this.rec.v.map((v) => v[i]), N);
+      // Lanczos σ-factors: removes the Gibbs overshoot a truncated series puts on square edges
+      const h = fr.h.map((x) => ({ ...x, amp: x.amp * (x.n === 0 ? 1 : Math.sin((Math.PI * x.n) / (N + 1)) / ((Math.PI * x.n) / (N + 1))) }));
+      s = { f: this.f, dc: fr.dc, h };
     }
     this.sigCache.set(net, s);
     return s;

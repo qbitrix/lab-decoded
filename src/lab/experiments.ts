@@ -1,4 +1,5 @@
 import type { ExperimentDef } from './types';
+import { AEC_EXPERIMENTS } from './aec';
 
 export const RC_LOWPASS: ExperimentDef = {
   schema: 1,
@@ -135,7 +136,7 @@ export const SANDBOX: ExperimentDef = {
   steps: [{ id: 'f1', title: 'Build and test anything', instruction: 'Drop parts from the Parts bin, wire them up, and probe with any instrument. CH1 = input and CH2 = output feed the analysis graphs.', targets: [], view: 'bench', done: { manual: true } }],
 };
 
-export const BUILTIN: ExperimentDef[] = [RC_LOWPASS, HALF_ADDER, SANDBOX];
+export const BUILTIN: ExperimentDef[] = [RC_LOWPASS, HALF_ADDER, SANDBOX, ...AEC_EXPERIMENTS];
 
 /** light validation for uploaded / shared experiments */
 export function validateExperiment(x: any): string | null {

@@ -124,3 +124,24 @@ src/ai/tutor.ts           tutor engine and AI backends
 - Only linear analog parts (R, L, C). Diodes, BJTs and op-amps need a nonlinear solver, which is the next step.
 - The library and publishing are per browser (localStorage), plus share links and JSON. A class-wide shared library would need a small backend or the artifact `db` capability.
 - Modulation, the component tester and TB Var are shown but not simulated.
+
+## AEC Lab — BMSCE 26EC3IPAEC experiments
+
+The library has a group with every experiment from the Analog Electronic Circuits lab manual. Each has guided steps with Ohmi's explanations, checks, a pre/post viva quiz, an answer key ("Load pre-wired") and analysis:
+
+| # | Experiment | What the simulator shows |
+|---|---|---|
+| 1A | Diode as a switch (red/white/blue LED) | VD1 ≈ 0.6 V, VLED 1.8 V red / ≈2.9 V white-blue, KVL table, I–V curves |
+| 1B | Transistor as a switch (BC107) | Inverted output at 1 kHz; LED blinks at 1–2 Hz |
+| 2A | Zener reverse characteristics | IZ–VZ curve, breakdown ≈ 4.7 V (ammeter in series) |
+| 2B | Zener voltage regulator | Load and line regulation curves |
+| 3 | Clippers (positive, negative, double-ended) | Clip levels VR ± Vγ, X-Y transfer characteristic |
+| 4 | Clampers (with/without reference) | DC shift with unchanged Vpp |
+| 5 | RC-coupled amplifier (SL100) | VCE ≈ 5 V, mid-band ≈ 43 dB, fL, fH, bandwidth |
+| 6 | RC phase-shift oscillator | Starts when the pot is lowered, ≈3.9 kHz, 60/120/180° taps |
+| 7 | Crystal oscillator (BC107) | 1.000 MHz once the emitter pot is trimmed |
+| 8 | Class B push-pull (SL100/SK100) | Crossover distortion, clipping near the rails |
+| B1 | MOSFET characteristics | Transfer (Vt ≈ 1 V) and drain curves |
+| B2 | MOSFET CS amplifier | 19.6 dB with CS, 11.3 dB without, response to 1 GHz |
+
+The nonlinear engine (`src/lab/sim/spice.ts`) solves diodes (Shockley + Zener breakdown), BJTs (Ebers–Moll), MOSFETs (level 1) and crystals with Newton–Raphson, in DC, transient and small-signal AC.

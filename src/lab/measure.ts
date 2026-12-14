@@ -46,9 +46,16 @@ export function measure(key: string, { s, model }: Ctx): number | string {
       return a > 1e-9 ? 20 * Math.log10(b / a) : NaN;
     }
     case 'phase': {
+      if (model.mode !== 'linear') {
+        const h1 = model.signal('scope.ch1').h.find((x) => x.n === 1), h2 = model.signal('scope.ch2').h.find((x) => x.n === 1);
+        if (!h1 || !h2 || h1.amp < 1e-6 || h2.amp < 1e-6) return NaN;
+        return ((((h2.ph - h1.ph) * 180) / Math.PI) % 360 + 540) % 360 - 180;
+      }
       const r = model.ratio('scope.ch1', 'scope.ch2', fgFreq(s.fg));
       return r ? (Math.atan2(r.im, r.re) * 180) / Math.PI : NaN;
     }
+    case 'ch1pp': return sigStats(model.signal('scope.ch1')).pp;
+    case 'ch2pp': return sigStats(model.signal('scope.ch2')).pp;
     case 'ch1max': return sigStats(model.signal('scope.ch1')).max;
     case 'ch1min': return sigStats(model.signal('scope.ch1')).min;
     case 'ch2max': return sigStats(model.signal('scope.ch2')).max;

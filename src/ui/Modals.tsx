@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLab } from '../lab/store';
 import { generateRecord, toMarkdown } from '../lab/record';
@@ -173,7 +174,7 @@ export function LibraryModal() {
       author: pub.author || 'Anonymous',
       summary: pub.summary || s.exp.summary,
       components: structuredClone(s.comps),
-      initial: { fg: { ...s.fg }, scope: { ...s.scope } },
+      initial: { ...s.exp.initial, fg: { ...s.fg }, scope: { ...s.scope }, rps: { ...s.rps } },
       solution: pub.includeWiring && s.wires.length ? s.wires.map((w) => ({ a: w.a, b: w.b, color: w.color })) : s.exp.solution,
     };
   };
@@ -207,8 +208,10 @@ export function LibraryModal() {
         <div>
           <input className="search" placeholder="Search experiments" value={filter} onChange={(e) => setFilter(e.target.value)} />
           <div className="lib">
-            {all.map(({ e, own }) => (
-              <div key={e.id} className={`lib-item ${e.id === exp.id ? 'cur' : ''}`}>
+            {all.map(({ e, own }, i) => (
+              <Fragment key={e.id}>
+              {(i === 0 || (all[i - 1].e.group ?? '') !== (e.group ?? '')) && <h3 className="lib-group">{e.group ?? (own ? 'My experiments' : 'Getting started')}</h3>}
+              <div className={`lib-item ${e.id === exp.id ? 'cur' : ''}`}>
                 <div>
                   <span className={`tag ${e.category.toLowerCase()}`}>{e.category}</span> {own && <span className="tag">Mine</span>}
                   <h4>{e.title}</h4>
@@ -222,6 +225,7 @@ export function LibraryModal() {
                   {own && <button className="btn ghost sm" onClick={() => { const n = mine.filter((x) => x.id !== e.id); setMine(n); saveLibrary(n); }}>Remove</button>}
                 </div>
               </div>
+              </Fragment>
             ))}
           </div>
         </div>

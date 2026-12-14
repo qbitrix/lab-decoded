@@ -425,6 +425,10 @@ export function getSetting(s: Snap, key: string): any {
     'rps.on': s.rps.on,
   };
   if (key.startsWith('sw')) return s.switches[Number(key.slice(2)) - 1];
+  if (key.startsWith('val:')) {
+    const c = s.comps.find((x) => x.id === key.slice(4));
+    return c && 'value' in c ? c.value : undefined;
+  }
   return map[key];
 }
 

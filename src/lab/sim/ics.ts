@@ -14,6 +14,8 @@ export interface ICModel {
   pinNames: string[];
   ins: number[];
   outs: number[];
+  /** gate packages: each gate settles on its own, so latches built from gates behave like real ones */
+  units?: { ins: number[]; out: number; fn: (a: Bit[]) => Bit }[];
   /** clocked pins and the edge that acts on them */
   edges?: { pin: number; edge: 'rise' | 'fall' }[];
   init?: () => any;
@@ -45,6 +47,7 @@ function gates(name: string, fn: GateFn, list: number[][], pinNames: string[]): 
     pinNames,
     ins: list.flatMap((g) => g.slice(0, -1)),
     outs: list.map((g) => g[g.length - 1]),
+    units: list.map((g) => ({ ins: g.slice(0, -1), out: g[g.length - 1], fn })),
     comb: (v) => Object.fromEntries(list.map((g) => [g[g.length - 1], fn(g.slice(0, -1).map(v))])),
   };
 }

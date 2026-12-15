@@ -3,7 +3,7 @@ import { leads, partLabel, LEAD_NAMES } from './parts';
 import { nodeLabel, TDIV, VDIV, IC_NAME, FG_RANGE_LABEL } from './layout';
 import { buildNets } from './sim/netlist';
 import { AnalogModel, fgFreq, fgVpp, mag, arg } from './sim/analog';
-import { evalDigital, evalExpr } from './sim/digital';
+import { DONT_CARE, expectedOf, inputVectors, nextKey, prevKey, rowMatches, simulateVec, varsOf, vecKey } from './sim/digital';
 import { eng, rcCutoff, pctErr } from './sim/calcs';
 
 type State = ReturnType<typeof useLab.getState>;
@@ -83,33 +83,40 @@ export function generateRecord(s: State): Record_ {
     sec.push({ h: 'Bench settings at the time of writing', body: `Function generator: ${s.fg.waveform}, ${eng(fgFreq(s.fg), 'Hz')} (range ${FG_RANGE_LABEL[s.fg.rangeIdx]}), atten ${s.fg.atten} dB. CRO time base ${eng(TDIV[s.scope.timeIdx], 's')}/div.` });
   } else if (e.digital) {
     const d = e.digital;
-    const nets = buildNets(s.wires, s.comps);
-    const combos = 1 << d.inputs.length;
-    const rows: (string | number)[][] = [];
-    let ok = true;
-    for (let k = 0; k < combos; k++) {
-      const vars: Record<string, number> = {};
-      const sw: boolean[] = Array(8).fill(false);
-      d.inputs.forEach((inp, i) => {
-        const v = (k >> (d.inputs.length - 1 - i)) & 1;
-        vars[['A', 'B', 'C', 'D'][i]] = v;
-        sw[Number(inp.node.slice(5)) - 1] = !!v;
-      });
-      const rec = s.observations.find((o) => o.id === d.inputs.map((_, i) => vars[['A', 'B', 'C', 'D'][i]]).join(''));
-      const res = evalDigital(nets, s.comps, sw);
-      const obs = d.outputs.map((o) => (rec ? Number(rec.data[o.label]) : +res.led[Number(o.node.slice(6)) - 1]));
-      const exp = d.outputs.map((o) => evalExpr(o.expr, vars));
-      if (obs.join() !== exp.join()) ok = false;
-      rows.push([...d.inputs.map((_, i) => vars[['A', 'B', 'C', 'D'][i]]), ...exp, ...obs, obs.join() === exp.join() ? '✓' : '✗']);
-    }
-    sec.push({
-      h: 'Observations',
-      body: 'Truth table (1 = LED glows / switch up).',
-      table: { head: [...d.inputs.map((i) => i.label), ...d.outputs.map((o) => `${o.label} (expected)`), ...d.outputs.map((o) => `${o.label} (observed)`), 'Match'], rows, note: s.observations.length >= combos ? 'Observed columns are the readings you recorded.' : 'Rows without a recorded reading show the LED state of the current wiring.' },
-    });
-    sec.push({ h: 'Calculations', body: d.outputs.map((o) => `- ${o.label} = ${o.expr.replace(/\^/g, ' ⊕ ').replace(/&/g, ' · ').replace(/\|/g, ' + ')}`).join('\n') + `\n- Example: A = 1, B = 1 → S = 1 ⊕ 1 = 0, C = 1 · 1 = 1 (binary 10 = decimal 2).` });
     const sd = sim(s).digital;
-    sec.push({ h: 'Result', body: ok ? `The half adder was realised using IC 7486 and IC 7408 and its truth table was verified: SUM = A ⊕ B and CARRY = A · B.` : `The observed outputs do not match the expected truth table in the rows marked ✗.${sd && Object.values(sd.powered).some((v) => !v) ? ' At least one IC is not powered (check pins 7 and 14).' : ''} Check the wiring and repeat.` });
+    const unpowered = sd && Object.values(sd.powered).some((v) => !v);
+    if (d.sequential) {
+      const head = [...d.inputs.map((x) => x.label), ...d.outputs.map((o) => prevKey(o.label)), ...d.outputs.map((o) => nextKey(o.label))];
+      let ok = s.observations.length > 0;
+      const rows = s.observations.map((o, i) => {
+        const m = rowMatches(d, o.data);
+        if (m === false) ok = false;
+        return [i + 1, ...head.map((h) => o.data[h] ?? '—'), m === null ? '—' : m ? '✓' : '✗'];
+      });
+      sec.push({ h: 'Observations', body: 'One row per clock pulse from the trainer’s pulser: state before (n) and after (n+1). 1 = HIGH / LED on.', table: { head: ['Pulse', ...head, 'Check'], rows } });
+      sec.push({ h: 'Next-state equations', body: d.outputs.filter((o) => o.next).map((o) => `- ${o.label}(n+1) = ${o.show ?? o.next}`).join('\n') });
+      sec.push({ h: 'Result', body: !s.observations.length ? 'No clock pulses recorded yet.' : ok ? `${e.title}: every recorded transition agrees with the expected behaviour — verified.` : `Rows marked ✗ do not follow the expected behaviour.${unpowered ? ' At least one IC is not powered.' : ''} Check the wiring and repeat.` });
+    } else {
+      const nets = buildNets(s.wires, s.comps);
+      const rows: (string | number)[][] = [];
+      let ok = true;
+      for (const vec of inputVectors(d)) {
+        const rec = s.observations.find((o) => o.id === vecKey(vec));
+        const got = simulateVec(nets, s.comps, d, vec);
+        const obs = d.outputs.map((o, i) => (rec ? Number(rec.data[o.label]) : got[i]));
+        const exp = expectedOf(d, varsOf(d, vec));
+        const match = exp.every((v, i) => v === DONT_CARE || v === obs[i]);
+        if (!match) ok = false;
+        rows.push([...vec, ...exp.map((v) => (v === DONT_CARE ? 'X' : v)), ...obs, match ? '✓' : '✗']);
+      }
+      sec.push({
+        h: 'Observations',
+        body: 'Truth table (1 = switch up / LED on).',
+        table: { head: [...d.inputs.map((i) => i.label), ...d.outputs.map((o) => `${o.label} (expected)`), ...d.outputs.map((o) => `${o.label} (observed)`), 'Match'], rows, note: 'Observed columns use your recorded readings where you recorded that row, otherwise the LEDs on your current wiring.' },
+      });
+      sec.push({ h: 'Expressions', body: d.outputs.filter((o) => o.expr).map((o) => `- ${o.label} = ${o.expr}`).join('\n') });
+      sec.push({ h: 'Result', body: ok ? `${e.title}: the truth table was verified.` : `The outputs do not match the expected truth table in the rows marked ✗.${unpowered ? ' At least one IC is not powered (check its VCC and GND pins).' : ''} Check the wiring and repeat.` });
+    }
   }
   return { title: e.title, sections: sec };
 }

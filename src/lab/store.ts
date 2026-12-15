@@ -10,6 +10,8 @@ import { SpiceModel, needsSpice, type Model } from './sim/bench';
 import { measure, MEASURE_LABEL, fmtMeasure } from './measure';
 import { leads } from './parts';
 import { logic, N_SWITCHES, type DigitalResult } from './sim/logic';
+import { ledIndex, nextKey, prevKey, rowMatches, swIndex } from './sim/digital';
+let pulseBefore: number[] | null = null;
 
 export const DEFAULT_FG: FGState = { power: true, waveform: 'sine', rangeIdx: 3, vernier: 0.413, amp: 0.2, offset: 0, duty: 0.5, atten: 0, menu: 0 };
 export const DEFAULT_RPS: RPSState = { on: true, a: 0, b: 0 };
@@ -377,8 +379,28 @@ export const useLab = create<S>((set, get) => ({
   setCh: (ch, p) => set((s) => ({ scope: { ...s.scope, [ch === 1 ? 'ch1' : 'ch2']: { ...s.scope[ch === 1 ? 'ch1' : 'ch2'], ...p } } })),
   toggleSwitch: (i) => set((s) => ({ switches: s.switches.map((v, k) => (k === i ? !v : v)) })),
   setPulse: (on) => {
-    logic.setPulse(on);
-    set({ pulse: on });
+    const s = get();
+    const d = s.exp.digital;
+    const leds = () => logic.result.led;
+    if (on) {
+      if (s.pulse) return;
+      pulseBefore = d?.sequential ? d.outputs.map((o) => +leds()[ledIndex(o.node)]) : null;
+      logic.setPulse(true);
+      return set({ pulse: true });
+    }
+    if (!s.pulse) return;
+    logic.setPulse(false);
+    set({ pulse: false });
+    // sequential experiments: each pulse records the state before and after it
+    if (d?.sequential && pulseBefore && d.outputs.some((o) => s.wires.some((w) => w.a === o.node || w.b === o.node))) {
+      const data: Record<string, number | string> = {};
+      d.inputs.forEach((x) => (data[x.label] = s.switches[swIndex(x.node)] ? 1 : 0));
+      d.outputs.forEach((o, i) => (data[prevKey(o.label)] = pulseBefore![i]));
+      d.outputs.forEach((o) => (data[nextKey(o.label)] = +leds()[ledIndex(o.node)]));
+      const ok = rowMatches(d, data);
+      set((st) => ({ observations: [...st.observations, { id: `p${Date.now()}`, kind: 'digital', data }] }));
+      get().showToast(`Pulse ${get().observations.length}: ${d.outputs.map((o) => `${o.label} ${data[prevKey(o.label)]}→${data[nextKey(o.label)]}`).join(', ')}${ok === false ? '  ✗ not what the equations predict' : ok ? '  ✓' : ''}`);
+    }
   },
   switchLab: (lab) => {
     if (labOf(get().exp) === lab) return;
@@ -391,10 +413,19 @@ export const useLab = create<S>((set, get) => ({
     const s = get();
     const r = readings(s);
     let obs: Observation;
+    if (s.exp.digital?.sequential && r.digital) {
+      // without a pulse there is no "before" state: record the present state as the n+1 column
+      const d = s.exp.digital;
+      const data: Record<string, number | string> = {};
+      d.inputs.forEach((x) => (data[x.label] = s.switches[swIndex(x.node)] ? 1 : 0));
+      d.outputs.forEach((x) => (data[nextKey(x.label)] = r.digital!.led[ledIndex(x.node)] ? 1 : 0));
+      set({ observations: [...s.observations, { id: `r${Date.now()}`, kind: 'digital', data }] });
+      return s.showToast(`Recorded ${d.outputs.map((o) => `${o.label}=${data[nextKey(o.label)]}`).join(' ')}`);
+    }
     if (s.exp.category === 'Digital' && r.digital && s.exp.digital) {
       const data: Record<string, number | string> = {};
-      s.exp.digital.inputs.forEach((x) => (data[x.label] = s.switches[Number(x.node.slice(5)) - 1] ? 1 : 0));
-      s.exp.digital.outputs.forEach((x) => (data[x.label] = r.digital!.led[Number(x.node.slice(6)) - 1] ? 1 : 0));
+      s.exp.digital.inputs.forEach((x) => (data[x.label] = s.switches[swIndex(x.node)] ? 1 : 0));
+      s.exp.digital.outputs.forEach((x) => (data[x.label] = r.digital!.led[ledIndex(x.node)] ? 1 : 0));
       const key = s.exp.digital.inputs.map((x) => data[x.label]).join('');
       obs = { id: key, kind: 'digital', data };
       set({ observations: [...s.observations.filter((o) => o.id !== key), obs].sort((a, b) => a.id.localeCompare(b.id)) });
@@ -513,6 +544,10 @@ export function checkCond(c: Condition, s: Snap & { observations: Observation[];
   }
   if ('recorded' in c) return s.observations.length >= c.recorded;
   if ('not' in c) return !checkCond(c.not, s, stepId);
+  if ('logic' in c) {
+    const { nets, digital } = sim(s);
+    return !!digital && c.logic.every(([n, v]) => (digital.net.get(nets.of(n)) ?? (n.startsWith('tr.led') ? 0 : 1)) === v);
+  }
   if ('has' in c) {
     const { nets } = sim(s);
     return s.comps.some((p) => p.kind === c.has.kind && (!c.has.part || ('part' in p && p.part === c.has.part)) && leads(p).length >= c.has.leads.length && c.has.leads.every((n, i) => nets.same(leads(p)[i], n)));

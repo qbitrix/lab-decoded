@@ -61,6 +61,7 @@ function condText(c: Condition, s: State): string {
     return `${n} should be between ${fmt(c.min ?? -Infinity)} and ${fmt(c.max ?? Infinity)}`;
   }
   if ('not' in c) return c.text ?? 'undo the connection described in this step';
+  if ('logic' in c) return `the trainer should show ${c.logic.map(([n, v]) => `${nodeLabel(n)} = ${v}`).join(', ')}`;
   if ('has' in c) {
     const what = c.has.part ? partLabel({ kind: c.has.kind, part: c.has.part } as any) : c.has.kind === 'D' ? 'a diode' : c.has.kind === 'Q' ? 'a transistor' : c.has.kind === 'M' ? 'a MOSFET' : 'the part';
     const names = (LEAD_NAMES as any)[c.has.kind] as string[] | undefined;

@@ -165,3 +165,35 @@ The **AEC Lab / DSD Lab** switch at the top changes the whole bench.
   - Combinational: 83 adder, 85 comparator, 138/139 decoders, 147/148 encoders, 151/153 multiplexers
   - Sequential: 74 D flip-flop, 76 JK flip-flop, 90/93 ripple counters, 95/194 shift registers, 192/193 up/down counters
 - The clocked logic simulator (`src/lab/sim/logic.ts`) keeps flip-flop and counter state, runs the clocks in real time edge by edge, and cascades ripple counters.
+
+## DSD Lab — BMSCE 26EC3IPDSD experiments
+
+Every aim of the DSD lab manual is in the library under **DSD Lab — BMSCE 26EC3IPDSD**. Each experiment comes with:
+- its ICs placed in the trainer sockets
+- steps that check each group of patch cords
+- an answer key ("Load pre-wired")
+- viva questions
+
+| # | Experiment | ICs |
+|---|---|---|
+| 1A / 1B | Half adder and full adder with NAND gates | 7400 (×2 / ×3) |
+| 1C | 4-bit parallel adder, and 2's-complement subtractor | 7483 |
+| 2A–2D | 74153 verification; 8:1 MUX from two 4:1 MUXes; full adder and half adder with a MUX | 74153, 7404, 7432 |
+| 3A–3C | 74139 verification; full subtractor; binary-to-Gray converter | 74139, 7404, 7420 |
+| 4A–4C | 1-bit comparator from gates and from NAND only; 4-bit comparator | 7404/7408/7486, 7400, 7485 |
+| 5A / 5B | Clocked SR flip-flop and JK flip-flop from NAND gates (shows race-around) | 7400, 7410 |
+| 6A–6D | JK, T and D flip-flops with 7476; master–slave JK from NAND gates | 7476, 7404, 7410, 7400 |
+| 7A–7C | Ripple up counter, down counter, Mod-5 counter | 7476 ×2, 7400 |
+| 8 | 3-bit synchronous counter (Ja = Ka = Q1·Q0, Jb = Kb = Q0) | 7476 ×2, 7400 |
+| 9 | 7495 SIPO, SISO, PIPO and PISO | 7495 |
+| 10A / 10B | Ring counter and Johnson counter | 7495, 7404 |
+
+**Combinational experiments** are checked row by row against the expected truth table. The 7483, 7485 and multiplexer experiments use the rows the manual lists.
+
+**Sequential experiments** use the trainer's pulser as the clock. Every press records a row with Qn and Qn+1, and the row is checked against the circuit's next-state equation.
+
+Gate-built latches are simulated with persistent gate outputs and realistic race resolution. So:
+- S = R = 1 and the level-triggered JK with J = K = 1 end unpredictably.
+- The master–slave flip-flop toggles exactly once per pulse.
+
+All 26 answer keys are verified by `engine tests` (every truth-table row, and 60 random clock pulses per sequential circuit).

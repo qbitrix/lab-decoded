@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useLab, sim } from '../lab/store';
 import { buildNets } from '../lab/sim/netlist';
 import { AnalogModel, fgFreq, fgVpp, mag, arg, sigAt } from '../lab/sim/analog';
-import { evalDigital, evalExpr } from '../lab/sim/digital';
+import { DONT_CARE, expectedOf, inputVectors, prevKey, nextKey, rowMatches, simulateVec, swIndex, varsOf, vecKey } from '../lab/sim/digital';
 import { CAP_CHOICES, DESIGN_CALCS, E24, eng, rcCutoff, seriesValues, theoryH, ttlVTC } from '../lab/sim/calcs';
 import { findFc } from '../lab/record';
 import { LineChart } from './Charts';
@@ -402,29 +402,54 @@ function useTruth() {
   const exp = useLab((s) => s.exp), wires = useLab((s) => s.wires), comps = useLab((s) => s.comps), switches = useLab((s) => s.switches);
   return useMemo(() => {
     const d = exp.digital;
-    if (!d) return null;
+    if (!d || d.sequential) return null;
     const nets = buildNets(wires, comps);
-    const n = d.inputs.length;
-    const rows = Array.from({ length: 1 << n }, (_, k) => {
-      const vars: Record<string, number> = {};
-      const sw: boolean[] = Array(8).fill(false);
-      d.inputs.forEach((inp, i) => {
-        const v = (k >> (n - 1 - i)) & 1;
-        vars['ABCD'[i]] = v;
-        sw[Number(inp.node.slice(5)) - 1] = !!v;
-      });
-      const res = evalDigital(nets, comps, sw);
-      return { k, vars, exp: d.outputs.map((o) => evalExpr(o.expr, vars)), got: d.outputs.map((o) => +res.led[Number(o.node.slice(6)) - 1]) };
-    });
-    const cur = d.inputs.reduce((a, inp) => a * 2 + +switches[Number(inp.node.slice(5)) - 1], 0);
-    return { d, rows, cur };
+    const rows = inputVectors(d).map((vec, k) => ({ k, vec, exp: expectedOf(d, varsOf(d, vec)), got: simulateVec(nets, comps, d, vec) }));
+    const curVec = d.inputs.map((x) => +switches[swIndex(x.node)]);
+    return { d, rows, cur: rows.findIndex((r) => vecKey(r.vec) === vecKey(curVec)) };
   }, [exp, wires, comps, switches]);
 }
 
+/** flip-flops, counters, registers: the rows recorded at each clock pulse, checked against the next-state equations */
+function SequenceTab() {
+  const d = useLab((s) => s.exp.digital)!;
+  const obs = useLab((s) => s.observations);
+  const head = [...d.inputs.map((x) => x.label), ...d.outputs.map((o) => prevKey(o.label)), ...d.outputs.map((o) => nextKey(o.label))];
+  return (
+    <div className="grid2">
+      <div className="scroll">
+        <table>
+          <thead><tr><th>#</th>{head.map((h) => <th key={h}>{h}</th>)}<th>Check</th></tr></thead>
+          <tbody>
+            {obs.map((o, i) => {
+              const ok = rowMatches(d, o.data);
+              return (
+                <tr key={o.id}>
+                  <td>{i + 1}</td>
+                  {head.map((h) => <td key={h}>{o.data[h] ?? '—'}</td>)}
+                  <td className={ok === null ? '' : ok ? 'ok' : 'bad'}>{ok === null ? '—' : ok ? '✓' : '✗'}</td>
+                </tr>
+              );
+            })}
+            {!obs.length && <tr><td colSpan={head.length + 2} className="muted">Press the trainer’s PULSER: every pulse adds a row with the state before (n) and after (n+1).</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <div className="explain">
+        <h4>Next-state equations</h4>
+        <ul>{d.outputs.filter((o) => o.next).map((o) => <li key={o.label}><b>{o.label}(n+1)</b> = {o.show ?? <code>{o.next}</code>}</li>)}</ul>
+        <p className="muted small">“n” is the value just before the clock pulse. A ✗ means the circuit did something the equations don’t allow — check the wiring of that input, or the PR/CLR levels.</p>
+      </div>
+    </div>
+  );
+}
+
 function TruthTab() {
+  const seq = useLab((s) => !!s.exp.digital?.sequential);
   const t = useTruth();
   const obs = useLab((s) => s.observations);
   const digital = useLab((s) => sim(s).digital);
+  if (seq) return <SequenceTab />;
   if (!t) return null;
   return (
     <div className="grid2">
@@ -435,12 +460,12 @@ function TruthTab() {
           </thead>
           <tbody>
             {t.rows.map((r) => {
-              const rec = obs.find((o) => o.id === Object.values(r.vars).join(''));
-              const ok = r.exp.join() === r.got.join();
+              const rec = obs.find((o) => o.id === vecKey(r.vec));
+              const ok = r.exp.every((v, i) => v === DONT_CARE || v === r.got[i]);
               return (
                 <tr key={r.k} className={r.k === t.cur ? 'cur' : ''}>
-                  {Object.values(r.vars).map((v, i) => <td key={i}>{v}</td>)}
-                  {r.exp.map((v, i) => <td key={i}>{v}</td>)}
+                  {r.vec.map((v, i) => <td key={i}>{v}</td>)}
+                  {r.exp.map((v, i) => <td key={i}>{v === DONT_CARE ? 'X' : v}</td>)}
                   {r.got.map((v, i) => <td key={i} className={ok ? 'ok' : 'bad'}>{v}</td>)}
                   <td>{rec ? '✓' : '—'}</td>
                 </tr>
@@ -454,11 +479,10 @@ function TruthTab() {
         {digital ? (
           <ul>
             {Object.entries(digital.powered).map(([k, v]) => <li key={k} className={v ? 'ok' : 'bad'}>{k}: {v ? 'powered' : 'NOT powered — connect its VCC pin to +5 V and its GND pin to GND'}</li>)}
-            {digital.floatingInputs.filter((f) => [1, 2].includes(f.pin)).length > 0 && <li className="bad">Floating inputs read HIGH: {[...new Set(digital.floatingInputs.filter((f) => [1, 2].includes(f.pin)).map((f) => `${f.ic} pin ${f.pin}`))].join(', ')}</li>}
-            {digital.contention.length > 0 && <li className="bad">Output contention on {digital.contention.length} net(s)</li>}
+            {digital.contention.length > 0 && <li className="bad">Two outputs are driving the same point on {digital.contention.length} net(s) — remove the extra cord</li>}
           </ul>
         ) : null}
-        <p className="muted small">The highlighted row is the combination currently set on the trainer switches. “On LEDs” evaluates your wiring for every combination.</p>
+        <p className="muted small">The highlighted row is the combination set on the trainer switches now. “On LEDs” runs your wiring for every row{t.d.rows ? ' listed in the manual' : ''}.</p>
       </div>
     </div>
   );
@@ -466,8 +490,8 @@ function TruthTab() {
 
 function TimingTab() {
   const t = useTruth();
-  if (!t) return null;
-  const sigs = [...t.d.inputs.map((inp, i) => ({ name: inp.label, v: t.rows.map((r) => r.vars['ABCD'[i]]) })), ...t.d.outputs.map((o, j) => ({ name: `${o.label} (your wiring)`, v: t.rows.map((r) => r.got[j]) }))];
+  if (!t) return <p className="muted">The timing view is for combinational circuits. For flip-flops and counters see the Truth table tab: every clock pulse adds a row.</p>;
+  const sigs = [...t.d.inputs.map((inp, i) => ({ name: inp.label, v: t.rows.map((r) => r.vec[i]) })), ...t.d.outputs.map((o, j) => ({ name: `${o.label} (your wiring)`, v: t.rows.map((r) => r.got[j]) }))];
   const W = 640, rowH = 34, L = 130;
   const seg = (W - L - 10) / t.rows.length;
   return (

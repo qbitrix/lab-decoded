@@ -42,6 +42,7 @@ export class LogicRuntime {
   active = false;
   result: DigitalResult = empty();
   private ledOn = new Float64Array(N_LEDS);
+  private outs = new Map<string, Map<string, Bit>>();
   /** called when something visible changed (throttled by the store) */
   onChange: (() => void) | null = null;
 
@@ -62,6 +63,7 @@ export class LogicRuntime {
       const nodes = new Set(wires.flatMap((w) => [w.a, w.b]));
       this.usedClocks = CLOCKS.filter(([id]) => nodes.has(id)).map(([id, f]) => [id, f]);
       this.structKey = key;
+      this.outs = new Map(); // nets may have changed: let every output settle again
     }
     this.evaluate();
   }
@@ -72,6 +74,7 @@ export class LogicRuntime {
   }
   /** clear every flip-flop and counter (like switching the trainer off and on) */
   powerCycle() {
+    this.outs = new Map();
     for (const x of this.chips) {
       x.st = x.m.init ? x.m.init() : {};
       x.prev = {};
@@ -139,42 +142,68 @@ export class LogicRuntime {
     for (const x of this.chips) powered[x.c.id] = nets.same(icPin(x.c, x.m.vcc), 'tr.5v') && nets.same(icPin(x.c, x.m.gnd), 'tr.gnd');
     const live = this.chips.filter((x) => powered[x.c.id]);
 
-    let outs = new Map<string, Map<string, Bit>>(); // net → (chip:pin → value)
-    let drivers = fixed;
+    // what every chip output is driving: net → (chip:pin → value). This persists between
+    // evaluations — it is the state of the wires, which is what keeps a gate-built latch latched.
+    const outs = this.outs;
+    const liveIds = new Set(live.map((x) => x.c.id));
+    for (const m of outs.values()) for (const k of [...m.keys()]) if (!liveIds.has(k.split(':')[0])) m.delete(k);
     let floating: { ic: string; pin: number }[] = [];
     const value = (net: string): Logic => {
-      const d = drivers.get(net);
-      if (!d || d.size === 0) return undefined;
-      return d.size > 1 ? 0 : ([...d][0] as Bit); // contention pulls low
+      const f = fixed.get(net), o = outs.get(net);
+      const vals = new Set<number>(f ?? []);
+      if (o) for (const v of o.values()) vals.add(v);
+      if (vals.size === 0) return undefined;
+      return vals.size > 1 ? 0 : ([...vals][0] as Bit); // contention pulls low
     };
-    const reader = (x: Chip, log: boolean) => (p: number): Bit => {
-      const v = value(nets.of(icPin(x.c, p)));
+    const reader = (x: Chip, log: boolean, snap?: (n: string) => Logic) => (p: number): Bit => {
+      const v = (snap ?? value)(nets.of(icPin(x.c, p)));
       if (v === undefined) {
         if (log && x.m.ins.includes(p)) floating.push({ ic: x.c.id, pin: p });
         return 1; // TTL: an open input reads HIGH
       }
       return v;
     };
+    const put = (x: Chip, p: number, v: Bit) => {
+      const net = nets.of(icPin(x.c, p));
+      if (!outs.has(net)) outs.set(net, new Map());
+      const m = outs.get(net)!, k = `${x.c.id}:${p}`;
+      if (m.get(k) === v) return false;
+      m.set(k, v);
+      return true;
+    };
+    // Every gate is given the same delay first (all outputs update together). A loop that never
+    // settles that way — e.g. a latch at power-up — is then resolved gate by gate, as real
+    // gates with slightly different delays would.
     const settle = () => {
-      for (let pass = 0; pass < 40; pass++) {
-        const next = new Map<string, Map<string, Bit>>();
+      for (let pass = 0; pass < 30; pass++) {
         floating = [];
-        for (const x of live) {
-          const o = x.m.comb(reader(x, true), x.st);
-          for (const [p, v] of Object.entries(o)) {
-            const net = nets.of(icPin(x.c, Number(p)));
-            if (!next.has(net)) next.set(net, new Map());
-            next.get(net)!.set(`${x.c.id}:${p}`, v);
-          }
-        }
-        const same = next.size === outs.size && [...next].every(([n, m]) => {
-          const o = outs.get(n);
-          return !!o && o.size === m.size && [...m].every(([k, v]) => o.get(k) === v);
-        });
-        outs = next;
-        drivers = new Map([...fixed].map(([k, v]) => [k, new Set(v)]));
-        for (const [n, m] of outs) for (const v of m.values()) drive(drivers, n, v);
-        if (same) break;
+        const snapVals = new Map<string, Logic>();
+        const snap = (n: string) => {
+          if (!snapVals.has(n)) snapVals.set(n, value(n));
+          return snapVals.get(n);
+        };
+        const next: [Chip, number, Bit][] = [];
+        for (const x of live) for (const [p, v] of Object.entries(x.m.comb(reader(x, true, snap), x.st))) next.push([x, Number(p), v]);
+        let changed = false;
+        for (const [x, p, v] of next) changed = put(x, p, v) || changed;
+        if (!changed) return;
+      }
+      // which gate wins a race depends on nanosecond differences: pick the order at random,
+      // so a race (S = R = 1 released, J = K = 1 on a level-triggered JK) ends unpredictably
+      const units: (() => boolean)[] = [];
+      for (const x of live) {
+        if (x.m.units) for (const u of x.m.units) units.push(() => put(x, u.out, u.fn(u.ins.map(reader(x, true)))));
+        else units.push(() => Object.entries(x.m.comb(reader(x, true), x.st)).reduce((ch, [p, v]) => put(x, Number(p), v) || ch, false));
+      }
+      for (let i = units.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [units[i], units[j]] = [units[j], units[i]];
+      }
+      for (let pass = 0; pass < 30; pass++) {
+        floating = [];
+        let changed = false;
+        for (const f of units) changed = f() || changed;
+        if (!changed) return;
       }
     };
     settle();
@@ -197,9 +226,10 @@ export class LogicRuntime {
 
     const net = new Map<string, Logic>();
     const contention: string[] = [];
-    for (const [k, s] of drivers) {
+    for (const k of new Set([...fixed.keys(), ...outs.keys()])) {
       net.set(k, value(k));
-      if (s.size > 1) contention.push(k);
+      const vals = new Set<number>([...(fixed.get(k) ?? []), ...(outs.get(k)?.values() ?? [])]);
+      if (vals.size > 1) contention.push(k);
     }
     const led = Array.from({ length: N_LEDS }, (_, i) => value(nets.of(`tr.led${i + 1}`)) === 1);
     const bcdIn = [1, 2, 3, 4].map((i) => value(nets.of(`tr.bcd${i}`)));

@@ -58,6 +58,8 @@ export type Condition =
   | { any: Condition[] }
   /** true when the inner condition is false — e.g. a clip that must be removed. `text` explains it to the tutor */
   | { not: Condition; text?: string }
+  /** logic levels on the trainer, e.g. [['tr.led1', 0], ['tr.led2', 0]] */
+  | { logic: [NodeId, 0 | 1][] }
   | { manual: true };
 
 export type ViewName = 'kit' | 'bench' | 'scope' | 'fg' | 'breadboard' | 'trainer' | 'dmm' | 'rps';
@@ -115,8 +117,15 @@ export type ExperimentDef = {
   record?: { key: string; label: string }[];
   /** digital: which trainer switches are inputs, which LEDs are outputs, expected logic */
   digital?: {
+    /** logic switches (tr.swN) and the names used for them in expressions */
     inputs: { node: NodeId; label: string }[];
-    outputs: { node: NodeId; label: string; expr: string }[];
+    /** logic indicators (tr.ledN). `expr` = combinational output; `next` = next state after a clock pulse,
+     *  using inputs and the previous outputs as <label>n, e.g. Q: "J&K ? 1^Qn : J ? 1 : K ? 0 : Qn" (2 = don't care) */
+    outputs: { node: NodeId; label: string; expr?: string; next?: string; /** readable form of next/expr for students */ show?: string }[];
+    /** input combinations to tabulate (default: all, for ≤ 6 inputs) */
+    rows?: number[][];
+    /** flip-flops, counters, registers: each pulser press records a row with Qn and Qn+1 */
+    sequential?: boolean;
   };
   /** component-selection helper (see calcs.ts registry) */
   design?: { calc: 'rc-cutoff' | 'led-resistor'; params: Record<string, number> };

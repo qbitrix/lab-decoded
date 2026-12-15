@@ -52,9 +52,12 @@ export function isPressed(id: string, s = useLab.getState()): boolean {
 export function ctlEvents(id: string) {
   const { control, set } = useLab.getState();
   return {
+    onPointerDown: (e: ThreeEvent<PointerEvent>) => e.stopPropagation(),
     onClick: (e: ThreeEvent<MouseEvent>) => {
       e.stopPropagation();
-      control(id, e.shiftKey ? 5 : 1);
+      // knobs open the on-screen control panel; buttons just press
+      if (id.includes('.knob.')) set({ knob: id });
+      else control(id, e.shiftKey ? 5 : 1);
     },
     onContextMenu: (e: ThreeEvent<MouseEvent>) => {
       e.stopPropagation();

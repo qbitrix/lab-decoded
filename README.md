@@ -145,3 +145,23 @@ The library has a group with every experiment from the Analog Electronic Circuit
 | B2 | MOSFET CS amplifier | 19.6 dB with CS, 11.3 dB without, response to 1 GHz |
 
 The nonlinear engine (`src/lab/sim/spice.ts`) solves diodes (Shockley + Zener breakdown), BJTs (Ebers–Moll), MOSFETs (level 1) and crystals with Newton–Raphson, in DC, transient and small-signal AC.
+
+## Two labs: AEC and DSD
+
+The **AEC Lab / DSD Lab** switch at the top changes the whole bench.
+
+**AEC Lab**: CRO, function generator, dual power supply, ammeter, multimeter and breadboard.
+- Drag an instrument's body to slide it around the bench. Its probe and clip leads follow it.
+- Click a knob to open its control panel. The panel has a slider, −/+ buttons and a box for typing an exact value (for example a frequency like `2.5k` Hz, an amplitude in Vpp, or supply volts).
+- **Lock** (toolbar, or key L) freezes the camera, the instruments and the parts, so wiring isn't disturbed by stray touches. "⋯ → Put instruments back" resets their positions.
+
+**DSD Lab**: only the digital IC trainer (ML-5551 style).
+- 8 × 16-pin ZIF sockets with banana-socket pins. A 14-pin IC sits at the pin-1 (lever) end, so IC pins 8–14 land on socket pins 10–16. The pin names are printed beside the socket.
+- 16 logic indicators, 12 logic switches, a BCD-to-7-segment display, and two +5 V and two GND sockets.
+- Clock outputs at 1 Hz, 10 Hz, 100 Hz and 1 kHz. Fast clocks make an indicator look dim, as on the real kit.
+- A pulser push-button with P and P̅ outputs, for clean single clock pulses.
+- 26 ICs (74LS series):
+  - Gates: 00, 02, 04, 08, 10, 11, 20, 27, 32, 86
+  - Combinational: 83 adder, 85 comparator, 138/139 decoders, 147/148 encoders, 151/153 multiplexers
+  - Sequential: 74 D flip-flop, 76 JK flip-flop, 90/93 ripple counters, 95/194 shift registers, 192/193 up/down counters
+- The clocked logic simulator (`src/lab/sim/logic.ts`) keeps flip-flop and counter state, runs the clocks in real time edge by edge, and cascades ripple counters.

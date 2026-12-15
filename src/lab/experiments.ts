@@ -65,12 +65,14 @@ export const HALF_ADDER: ExperimentDef = {
   id: 'dsd-half-adder',
   title: 'Half Adder using 7486 (XOR) and 7408 (AND)',
   category: 'Digital',
+  lab: 'dsd',
+  group: 'DSD Lab — digital IC trainer',
   author: 'Lab Decoded',
   summary: 'Build a half adder on the ML-5551 digital IC trainer: 7486 XOR and 7408 AND in the IC sockets, patch cords to the logic switches and indicators, then verify the truth table.',
   aim: 'To realise a half adder using IC 7486 (quad XOR) and IC 7408 (quad AND) and verify its truth table.',
-  apparatus: ['Digital IC trainer kit, Micro Logic ML-5551 (+5 V supply, logic switches, logic indicators, IC sockets)', 'IC 7486 — quad 2-input XOR', 'IC 7408 — quad 2-input AND', 'Digital multimeter', 'Patch cords (4 mm banana)'],
+  apparatus: ['Digital IC trainer kit, Micro Logic ML-5551 (+5 V supply, logic switches, logic indicators, IC sockets)', 'IC 7486 — quad 2-input XOR', 'IC 7408 — quad 2-input AND', 'Patch cords (4 mm banana)'],
   theory:
-    'A half adder adds two 1-bit numbers A and B. The SUM is 1 when exactly one input is 1, so S = A ⊕ B (an XOR gate). The CARRY is 1 only when both inputs are 1, so C = A·B (an AND gate). Both 74-series ICs are 14-pin DIPs: pin 14 is VCC (+5 V) and pin 7 is GND. In the 7486 and 7408 gate 1 uses pins 1 and 2 as inputs and pin 3 as output. An unconnected TTL input floats HIGH.',
+    'A half adder adds two 1-bit numbers A and B. The SUM is 1 when exactly one input is 1, so S = A ⊕ B (an XOR gate). The CARRY is 1 only when both inputs are 1, so C = A·B (an AND gate). Both 74-series ICs are 14-pin DIPs: pin 14 is VCC (+5 V) and pin 7 is GND. The trainer’s ZIF sockets are 16-pin; a 14-pin IC sits at the pin-1 (lever) end, so its pins 8–14 land on socket pins 10–16. In the 7486 and 7408 gate 1 uses pins 1 and 2 as inputs and pin 3 as output. An unconnected TTL input floats HIGH.',
   components: [
     { id: 'U1', kind: 'IC', part: '7486', socket: 1 },
     { id: 'U2', kind: 'IC', part: '7408', socket: 2 },
@@ -81,13 +83,13 @@ export const HALF_ADDER: ExperimentDef = {
   },
   design: { calc: 'led-resistor', params: { vcc: 5, vf: 2, iled: 0.01 } },
   steps: [
-    { id: 'd1', title: 'Identify the ICs', explain: 'Every 74-series gate IC needs power on pin 14 and ground on pin 7. Get the orientation wrong and nothing works, or the IC heats up.', instruction: 'U1 (7486, XOR) sits in IC socket 1 and U2 (7408, AND) in socket 2 of the ML-5551 trainer, notch facing up. Pin 1 is top-left; pins 1–7 run down the left column of blue sockets and 8–14 run back up the right column. Pin 7 = GND, pin 14 = VCC.', targets: ['comp:U1', 'comp:U2'], view: 'trainer', done: { manual: true } },
-    { id: 'd2', title: 'Power U1 (7486)', explain: 'Without VCC and GND the gates inside the 7486 can\'t switch: its outputs float and the LEDs stay dark.', instruction: 'Patch the red +5V socket (DC POWER SUPPLY) to socket 1 pin 14, and the black GND socket to socket 1 pin 7. Click one socket, then the other.', targets: ['tr.5v', 'zif:1:14', 'tr.gnd', 'zif:1:7'], view: 'trainer', done: { all: [{ connect: ['tr.5v', 'zif:1:14'] }, { connect: ['tr.gnd', 'zif:1:7'] }] } },
-    { id: 'd3', title: 'Power U2 (7408)', explain: 'Each IC needs its own power connection. Banana plugs stack, so one +5 V socket can feed several cords.', instruction: 'Patch +5V to socket 2 pin 14 and GND to socket 2 pin 7. Banana plugs stack, so a second cord can go into the same +5V socket.', targets: ['tr.5v', 'zif:2:14', 'tr.gnd', 'zif:2:7'], view: 'trainer', done: { all: [{ connect: ['tr.5v', 'zif:2:14'] }, { connect: ['tr.gnd', 'zif:2:7'] }] } },
+    { id: 'd1', title: 'Identify the ICs', explain: 'Every 74-series gate IC needs power on pin 14 and ground on pin 7. Get the orientation wrong and nothing works, or the IC heats up.', instruction: 'U1 (7486, XOR) sits in IC socket 1 and U2 (7408, AND) in IC socket 2, pin 1 at the lever end. The sockets are 16-pin: a 14-pin IC uses socket pins 1–7 down the left and 10–16 up the right, so IC pin 14 (VCC) is on socket pin 16. The pin names are printed beside each socket.', targets: ['comp:U1', 'comp:U2'], view: 'trainer', done: { manual: true } },
+    { id: 'd2', title: 'Power U1 (7486)', explain: 'Without VCC and GND the gates inside the 7486 can\'t switch: its outputs float and the LEDs stay dark.', instruction: 'Patch the red +5V socket (DC POWER) to pin 14 of IC 1 and the black GND socket to pin 7. A 14-pin IC sits at the lever end of the 16-pin socket, so its pin 14 is the banana socket marked 16 — the label beside it reads VCC.', targets: ['tr.5v', 'zif:1:16', 'tr.gnd', 'zif:1:7'], view: 'trainer', done: { all: [{ connect: ['tr.5v', 'zif:1:16'] }, { connect: ['tr.gnd', 'zif:1:7'] }] } },
+    { id: 'd3', title: 'Power U2 (7408)', explain: 'Each IC needs its own power connection. Banana plugs stack, so one +5 V socket can feed several cords.', instruction: 'Patch +5V to pin 14 of IC 2 (socket pin 16, labelled VCC) and GND to pin 7. There are two +5V and two GND sockets, and banana plugs stack too.', targets: ['tr.5v', 'zif:2:16', 'tr.gnd', 'zif:2:7'], view: 'trainer', done: { all: [{ connect: ['tr.5v', 'zif:2:16'] }, { connect: ['tr.gnd', 'zif:2:7'] }] } },
     { id: 'd4', title: 'Input A (switch S1)', explain: 'A is shared: the XOR gate (SUM) and the AND gate (CARRY) both look at the same input bit.', instruction: 'Patch logic switch S1 to pin 1 of socket 1 (XOR input) and to pin 1 of socket 2 (AND input).', targets: ['tr.sw1', 'zif:1:1', 'zif:2:1'], view: 'trainer', done: { all: [{ connect: ['tr.sw1', 'zif:1:1'] }, { connect: ['tr.sw1', 'zif:2:1'] }] } },
     { id: 'd5', title: 'Input B (switch S2)', explain: 'B is the second bit being added. It also goes to both gates.', instruction: 'Patch logic switch S2 to pin 2 of socket 1 and to pin 2 of socket 2.', targets: ['tr.sw2', 'zif:1:2', 'zif:2:2'], view: 'trainer', done: { all: [{ connect: ['tr.sw2', 'zif:1:2'] }, { connect: ['tr.sw2', 'zif:2:2'] }] } },
     { id: 'd6', title: 'Outputs to LEDs', explain: 'SUM = A ⊕ B comes from the XOR. CARRY = A·B comes from the AND. The LEDs show logic 1 as ON.', instruction: 'Patch socket 1 pin 3 (XOR output) to logic indicator L1 (SUM), and socket 2 pin 3 (AND output) to L2 (CARRY).', targets: ['zif:1:3', 'tr.led1', 'zif:2:3', 'tr.led2'], view: 'trainer', done: { all: [{ connect: ['zif:1:3', 'tr.led1'] }, { connect: ['zif:2:3', 'tr.led2'] }] } },
-    { id: 'd6b', title: 'Measure a logic HIGH', explain: 'TTL outputs don\'t swing rail to rail: a 74LS HIGH is typically about 3.4 V and a LOW about 0.2 V. Anything above 2.0 V counts as a valid 1.', instruction: 'Turn the multimeter to V⎓. Patch the black lead to trainer GND and the red lead to socket 1 pin 3 (SUM). Set S1 = 1 and S2 = 0: it should read about 3.4 V, because a TTL HIGH is not a full 5 V.', targets: ['dmm.dial', 'dmm.com', 'tr.gnd', 'dmm.v', 'zif:1:3'], view: 'bench', done: { all: [{ setting: 'dmm.mode', eq: 'DCV' }, { connect: ['dmm.com', 'tr.gnd'] }, { connect: ['dmm.v', 'zif:1:3'] }] } },
+    { id: 'd6b', title: 'Read a logic level', explain: 'TTL outputs don\'t swing rail to rail: a 74LS HIGH is typically about 3.4 V and a LOW about 0.2 V. Anything above 2.0 V counts as a valid 1, below 0.8 V as a 0.', instruction: 'Set S1 = 1 and S2 = 0, then hover over IC 1 pin 3 (SUM): the readout at the bottom shows HIGH (1). L1 lights.', targets: ['tr.swbtn1', 'zif:1:3', 'tr.led1'], view: 'trainer', done: { all: [{ setting: 'sw1', eq: true }, { setting: 'sw2', eq: false }] } },
     { id: 'd7', title: 'Verify the truth table', explain: 'Checking all 2² = 4 input combinations proves the circuit is a half adder. 1 + 1 = 10 in binary, so S = 0 and C = 1.', instruction: 'Flip switches S1 and S2 to apply AB = 00, 01, 10, 11. Press “Record reading” for each combination and check L1 (S) and L2 (C).', targets: ['tr.swbtn1', 'tr.swbtn2', 'tr.led1', 'tr.led2'], view: 'trainer', done: { recorded: 4 } },
     { id: 'd8', title: 'Write the record', explain: 'Your record pairs the observed truth table with the expected one, which proves the design works.', instruction: 'Check the truth table in the Analysis drawer, then press “Generate lab record”.', targets: [], view: 'trainer', done: { manual: true } },
   ],
@@ -108,9 +110,9 @@ export const HALF_ADDER: ExperimentDef = {
     ],
   },
   solution: [
-    { a: 'tr.5v', b: 'zif:1:14', color: '#c62828' },
+    { a: 'tr.5v', b: 'zif:1:16', color: '#c62828' },
     { a: 'tr.gnd', b: 'zif:1:7', color: '#222' },
-    { a: 'tr.5v', b: 'zif:2:14', color: '#c62828' },
+    { a: 'tr.5v', b: 'zif:2:16', color: '#c62828' },
     { a: 'tr.gnd', b: 'zif:2:7', color: '#222' },
     { a: 'tr.sw1', b: 'zif:1:1', color: '#e0a100' },
     { a: 'tr.sw1', b: 'zif:2:1', color: '#e0a100' },
@@ -127,16 +129,32 @@ export const SANDBOX: ExperimentDef = {
   title: 'Free build — sandbox bench',
   category: 'Analog',
   author: 'Lab Decoded',
-  summary: 'An empty bench. Pick parts from the Parts bin, wire anything, and test it with the CRO, generator, multimeter or trainer.',
+  summary: 'An empty bench. Pick parts from the Components panel, wire anything, and test it with the CRO, generator, power supply or multimeter.',
   aim: 'To build and test a circuit of my own design.',
-  apparatus: ['Scientech 801C CRO', 'Scientech 4061 function generator', 'Digital multimeter', 'Breadboard', 'ML-5551 digital IC trainer'],
+  apparatus: ['Scientech 801C CRO', 'Scientech 4061 function generator', 'DC regulated power supply', 'Digital multimeter', 'Breadboard'],
   theory: 'Free build: no fixed procedure.',
   components: [],
   analysis: { vin: 'scope.ch1', vout: 'scope.ch2', theory: 'none' },
   steps: [{ id: 'f1', title: 'Build and test anything', instruction: 'Drop parts from the Parts bin, wire them up, and probe with any instrument. CH1 = input and CH2 = output feed the analysis graphs.', targets: [], view: 'bench', done: { manual: true } }],
 };
 
-export const BUILTIN: ExperimentDef[] = [RC_LOWPASS, HALF_ADDER, SANDBOX, ...AEC_EXPERIMENTS];
+export const DSD_SANDBOX: ExperimentDef = {
+  schema: 1,
+  id: 'dsd-sandbox-trainer',
+  title: 'Free build — digital IC trainer',
+  category: 'Digital',
+  lab: 'dsd',
+  group: 'DSD Lab — digital IC trainer',
+  author: 'Lab Decoded',
+  summary: 'An empty ML-5551 trainer: drop any 74LS IC into the 16-pin sockets and patch switches, clocks, the pulser and indicators.',
+  aim: 'To build and test a digital circuit of my own design.',
+  apparatus: ['Digital IC trainer (ML-5551): +5 V, 12 logic switches, 16 logic indicators, BCD 7-segment display, clocks 1 Hz–1 kHz, pulser', '74LS-series ICs', 'Patch cords'],
+  theory: 'Every IC needs VCC (+5 V) and GND before it works — check the pin labels beside the socket. Unconnected TTL inputs float HIGH. Use the 1 Hz clock or the pulser to step counters and flip-flops slowly enough to watch.',
+  components: [],
+  steps: [{ id: 's1', title: 'Build and test anything', instruction: 'Drag ICs from the Components panel into the sockets, power them, then patch the logic switches, clocks or pulser to the inputs and the outputs to the indicators.', targets: [], view: 'trainer', done: { manual: true } }],
+};
+
+export const BUILTIN: ExperimentDef[] = [RC_LOWPASS, SANDBOX, ...AEC_EXPERIMENTS, HALF_ADDER, DSD_SANDBOX];
 
 /** light validation for uploaded / shared experiments */
 export function validateExperiment(x: any): string | null {

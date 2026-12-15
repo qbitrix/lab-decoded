@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useLab } from '../lab/store';
+import { useLab, labOf } from '../lab/store';
 import { generateRecord, toMarkdown } from '../lab/record';
 import { polishRecord, aiMode } from '../ai/tutor';
 import { BUILTIN, validateExperiment } from '../lab/experiments';
@@ -164,7 +164,8 @@ export function LibraryModal() {
   }, [open]);
   if (!open) return null;
   const close = () => toggle('library', false);
-  const all = [...BUILTIN.map((e) => ({ e, own: false })), ...mine.map((e) => ({ e, own: true }))].filter(({ e }) => `${e.title} ${e.category} ${e.summary}`.toLowerCase().includes(filter.toLowerCase()));
+  const lab = labOf(exp);
+  const all = [...BUILTIN.map((e) => ({ e, own: false })), ...mine.map((e) => ({ e, own: true }))].filter(({ e }) => labOf(e) === lab && `${e.title} ${e.category} ${e.summary}`.toLowerCase().includes(filter.toLowerCase()));
   const build = (): ExperimentDef => {
     const s = useLab.getState();
     return {
@@ -206,6 +207,7 @@ export function LibraryModal() {
       </nav>
       {mode === 'browse' && (
         <div>
+          <p className="muted small lib-note">Showing the {lab === 'dsd' ? 'DSD' : 'AEC'} lab. Use the AEC Lab / DSD Lab switch at the top to change labs.</p>
           <input className="search" placeholder="Search experiments" value={filter} onChange={(e) => setFilter(e.target.value)} />
           <div className="lib">
             {all.map(({ e, own }, i) => (

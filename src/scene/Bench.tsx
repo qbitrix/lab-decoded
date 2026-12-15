@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
-import { AM, DMM, DMM_DIAL, DMM_JACK, DMM_MODES, DMM_MODE_LABEL, dmmXZ, BB, bbCol, bbRowZ, BCD_U, CLIPS, FG, icPin, instMatrix, ctlLocal, LED_POS, LED_U, nodePos, RAIL_Z, railCol, ROWS, SCOPE, SW_U, SWITCH_POS, TR, TR_NODE_IDS, trXZ, ZIF_DU, ZIF_DV, ZIF_U, ZIF_V0, targetPos } from '../lab/layout';
+import { AM, DMM, DMM_DIAL, DMM_JACK, DMM_MODES, DMM_MODE_LABEL, dmmXZ, BB, bbCol, bbRowZ, CLIPS, FG, icPin, instMatrix, ctlLocal, nodePos, RAIL_Z, railCol, ROWS, SCOPE, targetPos, INST_OFF, instOfClip, icPins } from '../lab/layout';
 import { useLab, sim } from '../lab/store';
 import type { BjtC, ComponentDef, IC, MosC, TwoLead } from '../lab/types';
 import woodUrl from '../assets/wood.jpg';
@@ -36,7 +36,7 @@ export function Benchtop() {
 }
 
 // ── node hover / click helpers ───────────────────────────────
-function nodeEvents(id: string) {
+export function nodeEvents(id: string) {
   const st = useLab.getState;
   return {
     onClick: (e: ThreeEvent<MouseEvent>) => {
@@ -169,7 +169,7 @@ export function Breadboard() {
 }
 
 const C_IDLE = new THREE.Color('#3a3a3a'), C_USED = new THREE.Color('#2fb36b'), C_NET = new THREE.Color('#f2b705');
-const isNode = (h: string | null) => !!h && /^(bb:|rail:|zif:|tr\.(5v|gnd|sw\d|led|bcd)|fg\.(out|gnd)$|scope\.ch\d(\.gnd)?$|dmm\.(v|com)$|rps\.[ab][+-]$|am\.[+-]$)/.test(h);
+export const isNode = (h: string | null) => !!h && /^(bb:|rail:|zif:|tr\.(5v|gnd|sw\d|led|bcd|clk|pls)|fg\.(out|gnd)$|scope\.ch\d(\.gnd)?$|dmm\.(v|com)$|rps\.[ab][+-]$|am\.[+-]$)/.test(h);
 /** Fritzing-style feedback: holes in use turn green; hovering shows every hole on the same electrical node */
 function HoleColors({ mesh }: { mesh: React.MutableRefObject<THREE.InstancedMesh> }) {
   const wires = useLab((s) => s.wires), comps = useLab((s) => s.comps), hovered = useLab((s) => s.hovered);
@@ -196,7 +196,7 @@ function HoleColors({ mesh }: { mesh: React.MutableRefObject<THREE.InstancedMesh
 function HoverDot() {
   const hovered = useLab((s) => s.hovered);
   const p = hovered ? nodePos(hovered) : null;
-  if (!p || !hovered!.match(/^(bb:|rail:|zif:|tr\.(5v|gnd|sw\d|led|bcd))/)) return null;
+  if (!p || !hovered!.match(/^(bb:|rail:|zif:|tr\.(5v|gnd|sw\d|led|bcd|clk|pls))/)) return null;
   const tr = !hovered!.match(/^(bb|rail):/);
   return (
     <mesh position={[p.x, p.y + (tr ? 0.035 : 0.004), p.z]} rotation={[-Math.PI / 2, 0, 0]}>
@@ -213,7 +213,7 @@ function bands(R: number) {
   const sig = Math.round(R / 10 ** exp);
   return [BAND[Math.floor(sig / 10)], BAND[sig % 10], BAND[Math.max(0, exp)] ?? '#111', '#c8a23a'];
 }
-const lead = new THREE.MeshStandardMaterial({ color: '#b9bcc0', metalness: 0.8, roughness: 0.35 });
+export const lead = new THREE.MeshStandardMaterial({ color: '#b9bcc0', metalness: 0.8, roughness: 0.35 });
 export const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
 
 function Seg({ a, b, r = 0.008, mat = lead }: { a: THREE.Vector3; b: THREE.Vector3; r?: number; mat?: THREE.Material }) {
@@ -228,10 +228,11 @@ function Seg({ a, b, r = 0.008, mat = lead }: { a: THREE.Vector3; b: THREE.Vecto
 }
 
 
-function pressPart(id: string) {
+export function pressPart(id: string) {
   return (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0) return;
     e.stopPropagation();
+    if (useLab.getState().locked) return; // locked: parts can be selected but not dragged
     setOrbit(false);
     drag.press = { id, x: e.clientX, y: e.clientY };
   };
@@ -443,7 +444,7 @@ function PassivePart({ c }: { c: TwoLead }) {
   );
 }
 
-function icLabel(part: string) {
+export function icLabel(part: string) {
   const cv = document.createElement('canvas');
   cv.width = 512;
   cv.height = 96;
@@ -466,41 +467,14 @@ function icLabel(part: string) {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-function SocketIC({ c, tex, sel }: { c: IC; tex: THREE.Texture; sel: boolean }) {
-  const p1 = nodePos(icPin(c, 1))!, p7 = nodePos(icPin(c, 7))!, p14 = nodePos(icPin(c, 14))!;
-  const cx = (p1.x + p14.x) / 2, cz = (p1.z + p7.z) / 2, len = p7.z - p1.z + 0.1;
-  return (
-    <group
-      onPointerDown={pressPart(c.id)}
-      onClick={(e) => {
-        e.stopPropagation();
-        useLab.getState().set({ selectedComp: c.id, selectedWire: null });
-      }}
-      onPointerOver={(e) => {
-        e.stopPropagation();
-        useLab.getState().set({ hovered: `comp:${c.id}` });
-      }}
-      onPointerOut={() => useLab.getState().set({ hovered: null })}
-    >
-      <mesh position={[cx, TR.size[1] + 0.1, cz]} castShadow>
-        <boxGeometry args={[0.14, 0.05, len]} />
-        <meshStandardMaterial color="#1b1b1d" roughness={0.5} emissive={sel ? '#3a2a00' : '#000'} />
-      </mesh>
-      <mesh position={[cx, TR.size[1] + 0.126, cz]} rotation={[-Math.PI / 2, 0, -Math.PI / 2]}>
-        <planeGeometry args={[len, 0.13]} />
-        <meshStandardMaterial map={tex} roughness={0.5} />
-      </mesh>
-    </group>
-  );
-}
-
 function ICPart({ c }: { c: IC }) {
   const sel = useLab((s) => s.selectedComp === c.id);
   const tex = useMemo(() => icLabel(c.part), [c.part]);
-  if (c.socket) return <SocketIC c={c} tex={tex} sel={sel} />;
-  const p1 = nodePos(icPin(c, 1))!, p7 = nodePos(icPin(c, 7))!, p14 = nodePos(icPin(c, 14))!;
-  const cx = (p1.x + p7.x) / 2, cz = (p1.z + p14.z) / 2;
-  const len = p7.x - p1.x + 0.12;
+  if (c.socket) return null; // drawn by the trainer
+  const n = icPins(c.part), h = n / 2;
+  const p1 = nodePos(icPin(c, 1))!, ph = nodePos(icPin(c, h))!, pn = nodePos(icPin(c, n))!;
+  const cx = (p1.x + ph.x) / 2, cz = (p1.z + pn.z) / 2;
+  const len = ph.x - p1.x + 0.12;
   return (
     <group
       onPointerDown={pressPart(c.id)}
@@ -522,7 +496,7 @@ function ICPart({ c }: { c: IC }) {
         <planeGeometry args={[len, 0.2]} />
         <meshStandardMaterial map={tex} roughness={0.5} />
       </mesh>
-      {Array.from({ length: 14 }, (_, i) => {
+      {Array.from({ length: n }, (_, i) => {
         const p = nodePos(icPin(c, i + 1))!;
         const z = p.z + (p.z > cz ? -0.03 : 0.03);
         return (
@@ -544,239 +518,28 @@ function Components() {
   );
 }
 
-// ── digital IC trainer (Micro Logic ML-5551 style) ───────────
-const SOCKET_COL: Record<string, string> = { 'tr.5v': '#c62828', 'tr.gnd': '#1b1b1b' };
-const sockColor = (id: string) => SOCKET_COL[id] ?? (id.startsWith('zif:') ? '#1f5fbf' : id.startsWith('tr.led') ? '#c62828' : '#e0b000');
-
-function trainerTexture() {
-  const W = 1400, H = Math.round((1400 * TR.size[2]) / TR.size[0]);
-  const cv = document.createElement('canvas');
-  cv.width = W;
-  cv.height = H;
-  const c = cv.getContext('2d')!;
-  const P = (u: number, v: number) => [u * W, v * H] as const;
-  c.fillStyle = '#eef0ee';
-  c.fillRect(0, 0, W, H);
-  const box = (u0: number, v0: number, u1: number, v1: number, title?: string) => {
-    c.strokeStyle = '#8c98a4';
-    c.lineWidth = 3;
-    c.strokeRect(u0 * W, v0 * H, (u1 - u0) * W, (v1 - v0) * H);
-    if (title) {
-      c.fillStyle = '#eef0ee';
-      c.font = 'bold 20px Arial';
-      const tw = c.measureText(title).width;
-      c.fillRect(u0 * W + 14, v0 * H - 12, tw + 16, 24);
-      c.fillStyle = '#2d3a46';
-      c.textAlign = 'left';
-      c.fillText(title, u0 * W + 22, v0 * H + 7);
-    }
-  };
-  // header
-  c.fillStyle = '#1e3f7a';
-  c.font = 'italic bold 34px Arial';
-  c.textAlign = 'left';
-  c.fillText('Micro Logic', W * 0.03, H * 0.06);
-  c.fillStyle = '#20262c';
-  c.font = 'bold 44px Arial';
-  c.textAlign = 'center';
-  c.fillText('DIGITAL IC TRAINER', W * 0.5, H * 0.065);
-  c.fillStyle = '#c62828';
-  c.font = 'bold 40px Arial';
-  c.textAlign = 'right';
-  c.fillText('ML-5551', W * 0.97, H * 0.065);
-  // sections
-  box(0.02, 0.1, 0.31, 0.3, 'BCD TO 7 SEGMENT');
-  box(0.38, 0.1, 0.98, 0.3, 'LOGIC INDICATORS');
-  box(0.02, 0.33, 0.98, 0.7, 'IC SOCKETS  (notch up · pin 1 top-left)');
-  box(0.02, 0.74, 0.27, 0.97, 'DC POWER SUPPLY');
-  box(0.29, 0.74, 0.7, 0.97, 'LOGIC SWITCHES');
-  box(0.72, 0.74, 0.98, 0.97, 'BREAD BOARD');
-  c.textAlign = 'center';
-  c.fillStyle = '#2d3a46';
-  c.font = 'bold 19px Arial';
-  for (let i = 1; i <= 4; i++) c.fillText('ABCD'[i - 1], ...P(BCD_U(i), 0.215));
-  for (let i = 1; i <= 8; i++) c.fillText(`L${i}`, ...P(LED_U(i), 0.275));
-  for (let i = 1; i <= 8; i++) {
-    c.fillText(`S${i}`, ...P(SW_U(i), 0.77));
-  }
-  c.font = '15px Arial';
-  c.fillText('UP = 1 (HIGH)', ...P(0.495, 0.965));
-  c.font = 'bold 19px Arial';
-  c.fillText('+5V', ...P(0.06, 0.785));
-  c.fillText('GND', ...P(0.12, 0.785));
-  c.fillStyle = '#888';
-  c.fillText('+12V', ...P(0.18, 0.785));
-  c.fillText('−12V', ...P(0.235, 0.785));
-  c.fillText('500mA max', ...P(0.145, 0.93));
-  // pin numbers beside each ZIF socket
-  c.fillStyle = '#2d3a46';
-  c.font = 'bold 15px Arial';
-  for (let s = 0; s < 4; s++) {
-    for (let p = 1; p <= 14; p++) {
-      const left = p <= 7, row = left ? p - 1 : 14 - p;
-      c.fillText(String(p), ...P(ZIF_U[s] + (left ? -ZIF_DU - 0.028 : ZIF_DU + 0.028), ZIF_V0 + row * ZIF_DV + 0.008));
-    }
-    c.font = 'bold 18px Arial';
-    c.fillText(`SOCKET ${s + 1}`, ...P(ZIF_U[s], 0.675));
-    c.font = 'bold 15px Arial';
-  }
-  // mini breadboard art
-  c.fillStyle = '#fafaf7';
-  c.fillRect(0.735 * W, 0.78 * H, 0.23 * W, 0.17 * H);
-  c.fillStyle = '#555';
-  for (let r = 0; r < 10; r++) for (let k = 0; k < 26; k++) c.fillRect((0.742 + k * 0.0083) * W, (0.79 + r * 0.0145 + (r > 4 ? 0.01 : 0)) * H, 4, 4);
-  const t = new THREE.CanvasTexture(cv);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}
-
-function Socket({ id }: { id: string }) {
-  const p = nodePos(id)!;
-  const onNet = useLab((s) => isNode(s.hovered) && s.hovered !== id && sim(s).nets.same(s.hovered!, id));
-  const col = onNet ? '#f2b705' : sockColor(id);
-  return (
-    <group position={[p.x, TR.size[1], p.z]} {...nodeEvents(id)}>
-      <mesh position={[0, 0.02, 0]} material={hitMat}>
-        <cylinderGeometry args={[0.07, 0.07, 0.12, 10]} />
-      </mesh>
-      <mesh position={[0, 0.012, 0]}>
-        <cylinderGeometry args={[0.038, 0.042, 0.03, 16]} />
-        <meshStandardMaterial color={col} roughness={0.45} />
-      </mesh>
-      <mesh position={[0, 0.028, 0]}>
-        <cylinderGeometry args={[0.016, 0.016, 0.004, 10]} />
-        <meshStandardMaterial color="#111" />
-      </mesh>
-    </group>
-  );
-}
-
-const SEG: Record<number, string> = { 0: 'abcdef', 1: 'bc', 2: 'abdeg', 3: 'abcdg', 4: 'bcfg', 5: 'acdfg', 6: 'acdefg', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg' };
-function SevenSeg({ value }: { value: number | null }) {
-  const on = value !== null && value <= 9 ? SEG[value] : '';
-  const o = trXZ(0.25, 0.19, TR.size[1] + 0.012);
-  const seg: [string, number, number, number, number][] = [
-    ['a', 0, -0.11, 0.09, 0.022], ['g', 0, 0, 0.09, 0.022], ['d', 0, 0.11, 0.09, 0.022],
-    ['f', -0.055, -0.055, 0.022, 0.09], ['b', 0.055, -0.055, 0.022, 0.09], ['e', -0.055, 0.055, 0.022, 0.09], ['c', 0.055, 0.055, 0.022, 0.09],
-  ];
-  return (
-    <group position={o}>
-      <mesh position={[0, -0.004, 0]}>
-        <boxGeometry args={[0.22, 0.01, 0.32]} />
-        <meshStandardMaterial color="#141414" />
-      </mesh>
-      {seg.map(([k, x, z, w, d]) => (
-        <mesh key={k} position={[x, 0.004, z]}>
-          <boxGeometry args={[w, 0.004, d]} />
-          <meshStandardMaterial color={on.includes(k) ? '#ff3b2f' : '#3a1210'} emissive={on.includes(k) ? '#ff2a1a' : '#000'} emissiveIntensity={on.includes(k) ? 2 : 0} toneMapped={!on.includes(k)} />
-        </mesh>
-      ))}
-    </group>
-  );
-}
-
-function Zif({ s }: { s: number }) {
-  const top = trXZ(ZIF_U[s - 1], ZIF_V0 - 0.02, TR.size[1]);
-  const len = 6 * ZIF_DV * TR.size[2] + 0.2;
-  return (
-    <group position={[top.x, TR.size[1], top.z + len / 2 - 0.05]}>
-      <mesh position={[0, 0.03, 0]} castShadow>
-        <boxGeometry args={[0.2, 0.06, len]} />
-        <meshStandardMaterial color="#2f8a3e" roughness={0.5} />
-      </mesh>
-      <mesh position={[0.11, 0.075, -len / 2 + 0.04]} rotation={[0, 0, -0.2]} material={lead}>
-        <cylinderGeometry args={[0.012, 0.012, 0.12, 8]} />
-      </mesh>
-    </group>
-  );
-}
-
-export function Trainer() {
-  const tex = useMemo(trainerTexture, []);
-  const switches = useLab((s) => s.switches);
-  const dig = useLab((s) => sim(s).digital);
-  const leds = dig?.led ?? Array(8).fill(false);
-  return (
-    <group>
-      <mesh position={[TR.center.x, TR.size[1] / 2, TR.center.z]} castShadow receiveShadow>
-        <boxGeometry args={TR.size} />
-        <meshStandardMaterial attach="material-0" color="#cfd4d6" />
-        <meshStandardMaterial attach="material-1" color="#cfd4d6" />
-        <meshStandardMaterial attach="material-2" map={tex} roughness={0.7} />
-        <meshStandardMaterial attach="material-3" color="#cfd4d6" />
-        <meshStandardMaterial attach="material-4" color="#cfd4d6" />
-        <meshStandardMaterial attach="material-5" color="#cfd4d6" />
-      </mesh>
-      {TR_NODE_IDS.map((id) => <Socket key={id} id={id} />)}
-      {/* decorative ±12 V sockets */}
-      {[[0.18, '#e0b000'], [0.235, '#2f8a3e']].map(([u, col]) => (
-        <mesh key={String(u)} position={trXZ(u as number, 0.82, TR.size[1] + 0.012)}>
-          <cylinderGeometry args={[0.038, 0.042, 0.03, 16]} />
-          <meshStandardMaterial color={col as string} roughness={0.45} />
-        </mesh>
-      ))}
-      {[1, 2, 3, 4].map((s) => <Zif key={s} s={s} />)}
-      <SevenSeg value={dig?.bcd ?? null} />
-      {Array.from({ length: 8 }, (_, k) => k + 1).map((i) => (
-        <group key={i}>
-          <mesh position={LED_POS(i)}>
-            <sphereGeometry args={[0.055, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
-            <meshStandardMaterial color={leds[i - 1] ? '#ff3b2f' : '#5a1512'} emissive={leds[i - 1] ? '#ff2a1a' : '#000'} emissiveIntensity={leds[i - 1] ? 2.2 : 0} toneMapped={!leds[i - 1]} />
-          </mesh>
-          <group
-            position={SWITCH_POS(i)}
-            onClick={(e) => {
-              e.stopPropagation();
-              useLab.getState().toggleSwitch(i - 1);
-            }}
-            onPointerOver={(e) => {
-              e.stopPropagation();
-              useLab.getState().set({ hovered: `tr.swbtn${i}` });
-              document.body.style.cursor = 'pointer';
-            }}
-            onPointerOut={() => {
-              useLab.getState().set({ hovered: null });
-              document.body.style.cursor = '';
-            }}
-          >
-            <mesh position={[0, 0.06, 0]} material={hitMat}>
-              <boxGeometry args={[0.16, 0.16, 0.28]} />
-            </mesh>
-            <mesh position={[0, 0.02, 0]}>
-              <boxGeometry args={[0.12, 0.04, 0.2]} />
-              <meshStandardMaterial color="#222" />
-            </mesh>
-            <mesh position={[0, 0.09, switches[i - 1] ? -0.04 : 0.04]} rotation={[switches[i - 1] ? -0.5 : 0.5, 0, 0]} material={lead}>
-              <cylinderGeometry args={[0.02, 0.026, 0.15, 10]} />
-            </mesh>
-          </group>
-        </group>
-      ))}
-    </group>
-  );
-}
-
 // ── clip leads (FG + scope probes) ───────────────────────────
-export function ClipLeads() {
+export function ClipLeads({ only }: { only?: (id: string) => boolean }) {
+  const instOff = useLab((s) => s.instOff);
   const items = useMemo(() => {
-    return Object.entries(CLIPS).map(([id, c]) => {
+    return Object.entries(CLIPS).filter(([id]) => !only || only(id)).map(([id, c]) => {
       const spec = c.from.startsWith('fg') ? FG : SCOPE;
       const ctl = spec.controls.find((x) => x.id === c.from);
-      const start = c.fromPos ? c.fromPos.clone().setY(c.fromPos.y + 0.03) : ctlLocal(spec, ctl!, 0.12).applyMatrix4(instMatrix(spec));
-      const end = c.pos.clone().setY(0.04);
+      const off = INST_OFF[instOfClip(id)];
+      const start = (c.fromPos ? c.fromPos.clone().setY(c.fromPos.y + 0.03) : ctlLocal(spec, ctl!, 0.12).applyMatrix4(instMatrix(spec))).add(off);
+      const end = c.pos.clone().add(off).setY(0.04);
       const curve = new THREE.CatmullRomCurve3([start, start.clone().add(new THREE.Vector3(0, -0.15, 0.5)), new THREE.Vector3((start.x + end.x) / 2, 0.06, (start.z + end.z) / 2 + 0.3), end.clone().add(new THREE.Vector3(0, 0.02, -0.25)), end]);
-      return { id, c, geo: new THREE.TubeGeometry(curve, 40, 0.022, 8, false) };
+      return { id, c, end, geo: new THREE.TubeGeometry(curve, 40, 0.022, 8, false) };
     });
-  }, []);
+  }, [instOff, only]);
   return (
     <group>
-      {items.map(({ id, c, geo }) => (
+      {items.map(({ id, c, end, geo }) => (
         <group key={id}>
           <mesh geometry={geo} castShadow>
             <meshStandardMaterial color={c.color === '#1b1b1b' ? '#1b1b1b' : '#202020'} roughness={0.6} />
           </mesh>
-          <group position={c.pos} {...nodeEvents(id)}>
+          <group position={end.clone().setY(c.pos.y)} {...nodeEvents(id)}>
             <mesh position={[0, 0.05, 0.08]} material={hitMat}>
               <boxGeometry args={[0.24, 0.16, 0.42]} />
             </mesh>
@@ -815,6 +578,7 @@ export function Wires() {
   const wires = useLab((s) => s.wires);
   const selected = useLab((s) => s.selectedWire);
   const volts = useLab((s) => s.showVolts);
+  useLab((s) => s.instOff); // clip ends move with their instrument
   useLab((s) => (volts ? JSON.stringify([s.fg, s.switches, s.comps]) : ''));
   return (
     <group>
@@ -869,6 +633,7 @@ export function Highlighter() {
   const targets = useLab((s) => (s.guideTargets.length ? s.guideTargets : s.mode === 'practice' ? NONE : s.exp.steps[s.stepIdx]?.targets ?? NONE));
   const pending = useLab((s) => s.pending);
   const comps = useLab((s) => s.comps);
+  useLab((s) => s.instOff);
   const group = useRef<THREE.Group>(null!);
   useFrame(({ clock }) => {
     const k = 1 + 0.25 * Math.sin(clock.elapsedTime * 5);

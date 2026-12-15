@@ -1,3 +1,4 @@
+import { IC_MODELS } from './ics';
 import type { DmmMode } from '../layout';
 import { mag } from './analog';
 import { measureR } from './analog';
@@ -33,7 +34,7 @@ export function dmmRead(s: Snap, mode: DmmMode): { value: string; unit: string; 
     for (let i = 1; i <= 8; i++) if (nets.same(node, `tr.sw${i}`)) return s.switches[i - 1] ? 4.98 : 0;
     const v = digital.net.get(nets.of(node));
     if (v !== undefined) return v ? 3.42 : 0.16;
-    const onInput = ics.some((ic) => digital.powered[ic.id] && Array.from({ length: 14 }, (_, k) => k + 1).some((p) => p !== 7 && p !== 14 && nets.same(node, icPin(ic, p))));
+    const onInput = ics.some((ic) => digital.powered[ic.id] && IC_MODELS[ic.part].ins.some((p) => nets.same(node, icPin(ic, p))));
     return onInput ? 1.38 : null; // a floating TTL input sits around 1.4 V
   };
   const r = model.signal('dmm.v'), b = model.signal('dmm.com');

@@ -1,3 +1,4 @@
+import { IC_MODELS } from '../lab/sim/ics';
 import { useLab, readings, checkCond, unmet, sim } from '../lab/store';
 import { nodeLabel, TDIV, VDIV, FG_RANGE_LABEL } from '../lab/layout';
 import { fgFreq, fgVpp, fgOffset } from '../lab/sim/analog';
@@ -100,7 +101,12 @@ export function diagnose(s: State): string[] {
     if (!sc.xy && cycles < 0.6) out.push(`Less than one cycle is on screen — increase Time/Div.`);
     if (!sc.autoLevel) out.push('Auto Level is off: if the trace rolls sideways, press AUTO LEVEL or turn the Level knob until it locks.');
   } else if (r.digital) {
-    for (const [k, v] of Object.entries(r.digital.powered)) if (!v) out.push(`${k} is not powered: pin 14 must reach +5 V and pin 7 must reach GND.`);
+    for (const [k, v] of Object.entries(r.digital.powered)) {
+      if (v) continue;
+      const ic = s.comps.find((c) => c.id === k);
+      const m = ic?.kind === 'IC' ? IC_MODELS[ic.part] : null;
+      out.push(m ? `${k} (${ic!.kind === 'IC' ? ic!.part : ''}) is not powered: pin ${m.vcc} (VCC) must reach +5 V and pin ${m.gnd} (GND) must reach GND.` : `${k} is not powered.`);
+    }
     const fl = [...new Map(r.digital.floatingInputs.map((f) => [`${f.ic}-${f.pin}`, f])).values()].filter((f) => [1, 2].includes(f.pin));
     if (fl.length) out.push(`Floating input(s): ${fl.map((f) => `${f.ic} pin ${f.pin}`).join(', ')}. An open TTL input reads HIGH, which makes outputs look wrong.`);
     if (r.digital.contention.length) out.push('Two outputs (or an output and a switch) are wired together — remove the extra wire.');
@@ -118,7 +124,7 @@ const KB: { k: RegExp; a: (s: State) => string }[] = [
   { k: /phase|lag|lead/i, a: () => 'Measure the time shift Δt between the zero crossings of CH1 and CH2, then phase = 360° × Δt / T. A low-pass output lags; at fc the lag is 45°. X-Y mode shows the same thing as an ellipse.' },
   { k: /coupl|\bac\b|\bdc\b|gnd button/i, a: () => 'DC coupling shows the full signal including any offset. AC coupling removes the DC part (useful for small ripple on a large DC). GND disconnects the input and shows the 0 V reference line — use it to set the trace position with Y Shift.' },
   { k: /float|open input/i, a: () => 'A TTL (74LS) input left unconnected floats HIGH (reads as logic 1). Always tie unused inputs to a defined level.' },
-  { k: /\bpins?\b|7486|7408|\bics?\b|notch/i, a: () => 'In both 7486 and 7408, gate 1 uses pins 1 and 2 as inputs and pin 3 as output. Pin 7 = GND, pin 14 = VCC. With the notch on the left, pin 1 is bottom-left and the numbering runs anticlockwise.' },
+  { k: /\bpins?\b|7486|7408|\bics?\b|notch/i, a: () => 'Click an IC to see its full pinout. For 14-pin gate ICs like 7486/7408, gate 1 uses pins 1 and 2 as inputs and pin 3 as output, pin 7 = GND and pin 14 = VCC. Not every IC follows that: the 7490/7493 have VCC on pin 5 and GND on pin 10, and most 16-pin ICs use pin 16 and pin 8. In the trainer the pin names are printed beside each socket.' },
   { k: /\bsum\b|carry|half adder|\bxor\b|\band gate/i, a: () => 'Half adder: SUM = A ⊕ B (XOR, 7486), CARRY = A·B (AND, 7408). Truth table AB → SC: 00→00, 01→10, 10→10, 11→01.' },
   { k: /multimeter|dmm|ohm|resist.*measure|continuity|meter/i, a: () => 'Multimeter: turn the dial to Ω to check a resistor (with power removed), V⎓ for DC/logic levels, V~ for the RMS of an AC signal, ·))) for continuity. Black lead to COM/ground, red lead to the point you are measuring. A TTL HIGH reads about 3.4 V, not 5 V.' },
   { k: /place|parts? bin|add (a )?(resistor|capacitor|ic)|rotate|move/i, a: () => 'To add a part, pick it from the Parts bin, hover the breadboard to see a green ghost, and click to drop it. R rotates it across the centre gap. Click a placed part to change its value, Move it or Delete it. ICs can also be dropped into an empty trainer IC socket.' },

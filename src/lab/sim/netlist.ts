@@ -8,6 +8,9 @@ export function baseNet(id: string): string {
     return `col${c}${'abcde'.includes(r) ? 'T' : 'B'}`;
   }
   if (id.startsWith('rail:')) return `rail${id.split(':')[1]}`;
+  // the trainer has two +5 V and two GND sockets on the same supply
+  if (id === 'tr.5v.2') return 'tr.5v';
+  if (id === 'tr.gnd.2') return 'tr.gnd';
   // FG and scope grounds are tied to mains earth inside the instruments
   if (id === 'fg.gnd' || id === 'scope.ch1.gnd' || id === 'scope.ch2.gnd') return 'EARTH';
   return id;

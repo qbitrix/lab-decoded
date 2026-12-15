@@ -26,7 +26,10 @@ export type Passive = {
   adjustable?: boolean;
 };
 
-export type ICPart = '7400' | '7402' | '7404' | '7408' | '7432' | '7486';
+export type ICPart =
+  | '7400' | '7402' | '7404' | '7408' | '7410' | '7411' | '7420' | '7427' | '7432' | '7486'
+  | '7474' | '7476' | '7483' | '7485' | '7490' | '7493' | '7495'
+  | '74138' | '74139' | '74147' | '74148' | '74151' | '74153' | '74192' | '74193' | '74194';
 /** An IC sits either in a trainer ZIF socket (socket 1-4) or on the breadboard (pin1 = row-f hole). */
 export type IC = { id: string; kind: 'IC'; part: ICPart; socket?: number; pin1?: NodeId };
 
@@ -57,7 +60,7 @@ export type Condition =
   | { not: Condition; text?: string }
   | { manual: true };
 
-export type ViewName = 'bench' | 'scope' | 'fg' | 'breadboard' | 'trainer' | 'dmm' | 'rps';
+export type ViewName = 'kit' | 'bench' | 'scope' | 'fg' | 'breadboard' | 'trainer' | 'dmm' | 'rps';
 
 export type Step = {
   id: string;
@@ -119,6 +122,8 @@ export type ExperimentDef = {
   design?: { calc: 'rc-cutoff' | 'led-resistor'; params: Record<string, number> };
   /** starting instrument settings; `wires` are breadboard jumpers that are part of the pre-built board */
   initial?: { fg?: Partial<FGState>; scope?: Partial<ScopeState>; rps?: Partial<RPSState>; wires?: WireDef[] };
+  /** which lab the experiment belongs to (default: Digital → dsd, everything else → aec) */
+  lab?: 'aec' | 'dsd';
   /** groups experiments in the library, e.g. "AEC Lab — BMSCE 26EC3IPAEC" */
   group?: string;
   /** Virtual-Labs-style self checks: a pretest before the lab, a viva/posttest after it */

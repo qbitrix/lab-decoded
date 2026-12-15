@@ -3,13 +3,16 @@ import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer, OrbitControls } from '@react-three/drei';
 import { FG, SCOPE, RPS } from '../lab/layout';
-import { useLab, readings } from '../lab/store';
+import { useLab, readings, labOf } from '../lab/store';
 import type { ViewName } from '../lab/types';
 import { Instrument } from './Instrument';
-import { Ammeter, Benchtop, Breadboard, ClipLeads, Highlighter, Multimeter, PendingWire, PlacementGhost, Trainer, Wires } from './Bench';
+import { Ammeter, Benchtop, Breadboard, ClipLeads, Highlighter, Multimeter, PendingWire, PlacementGhost, Wires } from './Bench';
+import { Trainer } from './Trainer';
 import { amLcdCanvas, drawAmLcd, drawRpsLcd, rpsLcdCanvas, dmmLcdCanvas, drawDmmLcd, drawFgLcd, drawScope, drawScopeLcd, fgLcdCanvas, scopeCanvas, scopeLcdCanvas } from './screens';
 import { dmmRead } from '../lab/sim/dmm';
 import { drag } from '../lab/drag';
+import { Movable } from './Movable';
+import { INST_OFF, type InstKey } from '../lab/layout';
 
 export const VIEWS: Record<ViewName, { pos: [number, number, number]; target: [number, number, number] }> = {
   bench: { pos: [1.0, 9.6, 12.0], target: [1.0, 0.0, 0.9] },
@@ -17,20 +20,26 @@ export const VIEWS: Record<ViewName, { pos: [number, number, number]; target: [n
   fg: { pos: [2.05, 1.25, 1.9], target: [2.35, 0.72, -1.25] },
   breadboard: { pos: [0.2, 3.9, 4.3], target: [0.2, 0, 1.45] },
   dmm: { pos: [-3.4, 3.4, 4.6], target: [-3.6, 0.1, 2.0] },
-  trainer: { pos: [4.75, 4.3, 5.4], target: [4.75, 0.1, 1.55] },
+  trainer: { pos: [0, 6.4, 7.6], target: [0, 0, 0.9] },
+  kit: { pos: [0, 7.4, 3.6], target: [0, 0, 0.55] },
   rps: { pos: [6.2, 1.9, 1.6], target: [6.6, 0.6, -2.2] },
 };
 
 function CameraRig() {
   const view = useLab((s) => s.view);
+  const lab = useLab((s) => labOf(s.exp));
   const { camera, controls } = useThree() as any;
   (window as any).labCamera = camera;
   const anim = useRef<{ t: number; fromP: THREE.Vector3; fromT: THREE.Vector3; toP: THREE.Vector3; toT: THREE.Vector3 } | null>(null);
   useEffect(() => {
     if (!controls) return;
-    const v = VIEWS[view.name];
-    anim.current = { t: 0, fromP: camera.position.clone(), fromT: controls.target.clone(), toP: new THREE.Vector3(...v.pos), toT: new THREE.Vector3(...v.target) };
-  }, [view.seq, controls]);
+    // the DSD lab only has the trainer: every other view frames the whole kit
+    const name = lab === 'dsd' && view.name !== 'kit' ? 'trainer' : view.name;
+    const v = VIEWS[name];
+    // instrument close-ups follow the instrument if it has been moved
+    const off = (['scope', 'fg', 'dmm', 'rps'] as string[]).includes(view.name) ? INST_OFF[view.name as InstKey] : new THREE.Vector3();
+    anim.current = { t: 0, fromP: camera.position.clone(), fromT: controls.target.clone(), toP: new THREE.Vector3(...v.pos).add(off), toT: new THREE.Vector3(...v.target).add(off) };
+  }, [view.seq, controls, lab]);
   useFrame((_, dt) => {
     const a = anim.current;
     if (!a || !controls) return;
@@ -92,8 +101,26 @@ function ScreenUpdater({ tex }: { tex: Record<string, THREE.CanvasTexture> }) {
 
 function Controls() {
   const hovered = useLab((s) => s.hovered);
+  const locked = useLab((s) => s.locked);
   const zoomOff = !!hovered && (hovered.includes('.knob.') || hovered.includes('.btn.'));
-  return <OrbitControls ref={(c: any) => (drag.orbit = c)} makeDefault enableZoom={!zoomOff} enableDamping dampingFactor={0.12} minDistance={0.8} maxDistance={16} maxPolarAngle={Math.PI * 0.47} target={VIEWS.bench.target} />;
+  return <OrbitControls ref={(c: any) => (drag.orbit = c)} makeDefault enabled={!locked} enableZoom={!zoomOff} enableDamping dampingFactor={0.12} minDistance={0.8} maxDistance={16} maxPolarAngle={Math.PI * 0.47} target={VIEWS.bench.target} />;
+}
+
+/** AEC lab: analog bench with instruments; DSD lab: just the digital trainer */
+function LabContents({ tex }: { tex: Record<string, THREE.Texture> }) {
+  const lab = useLab((s) => labOf(s.exp));
+  if (lab === 'dsd') return <Trainer />;
+  return (
+    <>
+      <Movable k="scope"><Instrument spec={SCOPE} screens={tex} /></Movable>
+      <Movable k="fg"><Instrument spec={FG} screens={tex} /></Movable>
+      <Movable k="rps"><Instrument spec={RPS} screens={tex} /></Movable>
+      <Movable k="am"><Ammeter lcd={tex['am.lcd']} /></Movable>
+      <Breadboard />
+      <Movable k="dmm"><Multimeter lcd={tex['dmm.lcd']} /></Movable>
+      <ClipLeads />
+    </>
+  );
 }
 
 export function LabScene() {
@@ -132,16 +159,9 @@ export function LabScene() {
       <directionalLight position={[3, 9, 6]} intensity={1.6} castShadow shadow-mapSize={[2048, 2048]} shadow-camera-left={-10} shadow-camera-right={10} shadow-camera-top={8} shadow-camera-bottom={-8} shadow-bias={-0.0004} />
       <directionalLight position={[-6, 4, 6]} intensity={0.45} />
       <Benchtop />
-      <Instrument spec={SCOPE} screens={tex} />
-      <Instrument spec={FG} screens={tex} />
-      <Instrument spec={RPS} screens={tex} />
-      <Ammeter lcd={tex['am.lcd']} />
-      <Breadboard />
-      <Trainer />
-      <Multimeter lcd={tex['dmm.lcd']} />
+      <LabContents tex={tex} />
       <PlacementGhost />
       <PendingWire />
-      <ClipLeads />
       <Wires />
       <Highlighter />
       <ScreenUpdater tex={tex} />

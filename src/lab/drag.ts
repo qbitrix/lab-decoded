@@ -5,6 +5,8 @@ export const drag = {
   start: null as null | { x: number; y: number },
   moved: false,
   suppressUntil: 0,
+  /** instrument being slid across the bench */
+  inst: null as null | { k: string; hit: { x: number; z: number }; off: [number, number] },
 };
 export function setOrbit(on: boolean) {
   if (drag.orbit) drag.orbit.enabled = on;

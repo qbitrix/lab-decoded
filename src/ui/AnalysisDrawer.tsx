@@ -453,7 +453,7 @@ function TruthTab() {
         <h4>Live circuit check</h4>
         {digital ? (
           <ul>
-            {Object.entries(digital.powered).map(([k, v]) => <li key={k} className={v ? 'ok' : 'bad'}>{k}: {v ? 'powered (pin 14 = +5 V, pin 7 = GND)' : 'NOT powered'}</li>)}
+            {Object.entries(digital.powered).map(([k, v]) => <li key={k} className={v ? 'ok' : 'bad'}>{k}: {v ? 'powered' : 'NOT powered — connect its VCC pin to +5 V and its GND pin to GND'}</li>)}
             {digital.floatingInputs.filter((f) => [1, 2].includes(f.pin)).length > 0 && <li className="bad">Floating inputs read HIGH: {[...new Set(digital.floatingInputs.filter((f) => [1, 2].includes(f.pin)).map((f) => `${f.ic} pin ${f.pin}`))].join(', ')}</li>}
             {digital.contention.length > 0 && <li className="bad">Output contention on {digital.contention.length} net(s)</li>}
           </ul>

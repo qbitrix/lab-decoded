@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ComponentDef, ICPart } from './types';
+import { IC_MODELS, IC_PARTS } from './sim/ics';
 
 // ── instrument value tables ──────────────────────────────────
 export const FG_RANGES = [3, 30, 300, 3e3, 30e3, 300e3, 3e6];
@@ -126,34 +127,46 @@ export function colToRail(c: number) {
   return g * 5 + k + 1;
 }
 
-// ── digital trainer kit (Micro Logic ML-5551 style) ───────────
-// u = left→right, v = back→front on the trainer's top panel
-export const TR = { center: new THREE.Vector3(4.75, 0, 1.75), size: [4.4, 0.24, 3.4] as [number, number, number] };
+// ── digital IC trainer kit (Micro Logic ML-5551 style, 16-pin ZIF sockets) ──
+// Panel-local coordinates: x left→right, z back→front, origin at the panel centre.
+export const TR = { center: new THREE.Vector3(0, 0, 0.7), size: [8.4, 0.3, 5.6] as [number, number, number] };
 export const trTop = TR.size[1] + 0.012;
-export const trXZ = (u: number, v: number, y = trTop) => new THREE.Vector3(TR.center.x + (u - 0.5) * TR.size[0], y, TR.center.z + (v - 0.5) * TR.size[2]);
-export const ZIF_U = [0.17, 0.39, 0.61, 0.83];
-export const ZIF_V0 = 0.37, ZIF_DV = 0.043, ZIF_DU = 0.062;
-export const LED_U = (i: number) => 0.44 + (i - 1) * 0.07;
-export const SW_U = (i: number) => 0.33 + (i - 1) * 0.046;
-export const BCD_U = (i: number) => 0.06 + (i - 1) * 0.05;
+export const trP = (x: number, z: number, y = trTop) => new THREE.Vector3(TR.center.x + x, y, TR.center.z + z);
+export const N_ZIF = 8;
+export const ZIF_PITCH = 0.15;
+export const ZIF_HALF = 0.36; // banana sockets either side of the socket centre
+/** centre x and pin-1 z of ZIF socket s (1–8) */
+export const zifGeom = (s: number) => ({ cx: -3.15 + ((s - 1) % 4) * 2.1, z1: (s <= 4 ? -1.02 : 0.4) });
+export const BCD_X = (i: number) => -3.85 + (i - 1) * 0.3;
+export const LED_X = (i: number) => -1.25 + (i - 1) * 0.34;
+export const SW_X = (i: number) => 0.25 + (i - 1) * 0.32;
+export const CLK_X = (i: number) => -2.85 + (i - 1) * 0.4;
+export const PULSE_BTN = trP(-0.95, 2.22, TR.size[1]);
 const TR_NODES: Record<string, THREE.Vector3> = {
-  'tr.5v': trXZ(0.06, 0.82),
-  'tr.gnd': trXZ(0.12, 0.82),
+  'tr.5v': trP(-3.85, 2.0),
+  'tr.5v.2': trP(-3.85, 2.38),
+  'tr.gnd': trP(-3.45, 2.0),
+  'tr.gnd.2': trP(-3.45, 2.38),
+  'tr.clk1': trP(CLK_X(1), 2.22),
+  'tr.clk10': trP(CLK_X(2), 2.22),
+  'tr.clk100': trP(CLK_X(3), 2.22),
+  'tr.clk1k': trP(CLK_X(4), 2.22),
+  'tr.pls': trP(-0.45, 2.02),
+  'tr.plsn': trP(-0.45, 2.42),
 };
-for (let i = 1; i <= 8; i++) {
-  TR_NODES[`tr.led${i}`] = trXZ(LED_U(i), 0.22);
-  TR_NODES[`tr.sw${i}`] = trXZ(SW_U(i), 0.8);
-}
-for (let i = 1; i <= 4; i++) TR_NODES[`tr.bcd${i}`] = trXZ(BCD_U(i), 0.25);
-for (let s = 1; s <= 4; s++)
-  for (let p = 1; p <= 14; p++) {
-    const left = p <= 7;
-    const row = left ? p - 1 : 14 - p;
-    TR_NODES[`zif:${s}:${p}`] = trXZ(ZIF_U[s - 1] + (left ? -ZIF_DU : ZIF_DU), ZIF_V0 + row * ZIF_DV);
+for (let i = 1; i <= 16; i++) TR_NODES[`tr.led${i}`] = trP(LED_X(i), -1.62);
+for (let i = 1; i <= 12; i++) TR_NODES[`tr.sw${i}`] = trP(SW_X(i), 1.86);
+for (let i = 1; i <= 4; i++) TR_NODES[`tr.bcd${i}`] = trP(BCD_X(i), -1.62);
+for (let s = 1; s <= N_ZIF; s++) {
+  const { cx, z1 } = zifGeom(s);
+  for (let p = 1; p <= 16; p++) {
+    const left = p <= 8;
+    TR_NODES[`zif:${s}:${p}`] = trP(cx + (left ? -ZIF_HALF : ZIF_HALF), z1 + (left ? p - 1 : 16 - p) * ZIF_PITCH);
   }
+}
 export const TR_NODE_IDS = Object.keys(TR_NODES);
-export const SWITCH_POS = (i: number) => trXZ(SW_U(i), 0.9, TR.size[1]);
-export const LED_POS = (i: number) => trXZ(LED_U(i), 0.15, TR.size[1] + 0.01);
+export const SWITCH_POS = (i: number) => trP(SW_X(i), 2.3, TR.size[1]);
+export const LED_POS = (i: number) => trP(LED_X(i), -2.02, TR.size[1] + 0.01);
 
 // ── clip leads on the bench ─────────────────────────────────
 // ── digital multimeter (flat on the bench, yellow holster) ────
@@ -187,23 +200,46 @@ export const CLIPS: Record<string, { pos: THREE.Vector3; color: string; from: st
 };
 
 // ── IC pin geometry ──────────────────────────────────────────
-/** node id of an IC pin: a ZIF-socket banana socket on the trainer, or a breadboard hole */
-export function icPin(ic: { pin1?: string; socket?: number }, pin: number) {
-  return ic.socket ? `zif:${ic.socket}:${pin}` : icPinHole(ic.pin1!, pin);
+/** node id of an IC pin: a ZIF-socket banana socket on the trainer, or a breadboard hole.
+ *  A 14-pin IC sits at the pin-1 end of a 16-pin socket, so its pins 8–14 land on socket pins 10–16. */
+export function icPin(ic: { part?: ICPart; pin1?: string; socket?: number }, pin: number) {
+  const n = icPins(ic.part);
+  if (ic.socket) return `zif:${ic.socket}:${n === 14 && pin > 7 ? pin + 2 : pin}`;
+  return icPinHole(ic.pin1!, pin, n);
 }
-export function icPinHole(pin1: string, pin: number) {
+export function icPinHole(pin1: string, pin: number, n = 14) {
   const col = Number(pin1.split(':')[1]);
-  return pin <= 7 ? `bb:${col + pin - 1}:f` : `bb:${col + 14 - pin}:e`;
+  const h = n / 2;
+  return pin <= h ? `bb:${col + pin - 1}:f` : `bb:${col + n - pin}:e`;
 }
-export const IC_GATES: Record<ICPart, { fn: 'AND' | 'OR' | 'XOR' | 'NAND' | 'NOR' | 'NOT'; gates: number[][] /* [in..., out] */ }> = {
-  '7408': { fn: 'AND', gates: [[1, 2, 3], [4, 5, 6], [9, 10, 8], [12, 13, 11]] },
-  '7432': { fn: 'OR', gates: [[1, 2, 3], [4, 5, 6], [9, 10, 8], [12, 13, 11]] },
-  '7486': { fn: 'XOR', gates: [[1, 2, 3], [4, 5, 6], [9, 10, 8], [12, 13, 11]] },
-  '7400': { fn: 'NAND', gates: [[1, 2, 3], [4, 5, 6], [9, 10, 8], [12, 13, 11]] },
-  '7402': { fn: 'NOR', gates: [[2, 3, 1], [5, 6, 4], [8, 9, 10], [11, 12, 13]] },
-  '7404': { fn: 'NOT', gates: [[1, 2], [3, 4], [5, 6], [9, 8], [11, 10], [13, 12]] },
-};
-export const IC_NAME: Record<ICPart, string> = { '7400': 'Quad 2-input NAND', '7402': 'Quad 2-input NOR', '7404': 'Hex inverter', '7408': 'Quad 2-input AND', '7432': 'Quad 2-input OR', '7486': 'Quad 2-input XOR' };
+export const icPins = (part?: ICPart) => (part ? IC_MODELS[part]?.pins ?? 14 : 14);
+export const IC_NAME = Object.fromEntries(IC_PARTS.map((p) => [p, IC_MODELS[p].name])) as Record<ICPart, string>;
+/** which IC pin (if any) sits on a ZIF banana socket */
+export function zifPinInfo(id: string, comps: ComponentDef[]) {
+  const [, sk, sp] = id.split(':');
+  const ic = comps.find((c): c is Extract<ComponentDef, { kind: 'IC' }> => c.kind === 'IC' && c.socket === Number(sk));
+  if (!ic) return null;
+  const n = icPins(ic.part), p = Number(sp);
+  const pin = n === 14 ? (p <= 7 ? p : p >= 10 ? p - 2 : 0) : p;
+  if (!pin) return { ic, pin: 0, name: 'unused (14-pin IC)' };
+  return { ic, pin, name: IC_MODELS[ic.part].pinNames[pin - 1] };
+}
+
+// ── movable instruments ─────────────────────────────────────
+export type InstKey = 'scope' | 'fg' | 'rps' | 'dmm' | 'am';
+/** current displacement of each instrument from its home position (kept in step with the store) */
+export const INST_OFF: Record<InstKey, THREE.Vector3> = { scope: new THREE.Vector3(), fg: new THREE.Vector3(), rps: new THREE.Vector3(), dmm: new THREE.Vector3(), am: new THREE.Vector3() };
+export function instBase(k: InstKey): THREE.Vector3 {
+  if (k === 'dmm') return DMM.center.clone();
+  if (k === 'am') return AM.center.clone();
+  const s = k === 'scope' ? SCOPE : k === 'fg' ? FG : RPS;
+  return new THREE.Vector3(s.pos[0], 0, s.pos[2]);
+}
+/** which instrument a clip lead belongs to */
+export function instOfClip(id: string): InstKey {
+  const k = id.split('.')[0];
+  return (k === 'scope' || k === 'fg' || k === 'rps' || k === 'dmm' || k === 'am' ? k : 'scope') as InstKey;
+}
 
 // ── world position of any node / control / component ─────────
 const tmp = new THREE.Vector3();
@@ -216,7 +252,7 @@ export function nodePos(id: string): THREE.Vector3 | null {
     const [, k, i] = id.split(':');
     return new THREE.Vector3(bbCol(railCol(Number(i))), BB.top, BB.center.z + RAIL_Z[k]);
   }
-  if (CLIPS[id]) return CLIPS[id].pos.clone();
+  if (CLIPS[id]) return CLIPS[id].pos.clone().add(INST_OFF[instOfClip(id)]);
   if (TR_NODES[id]) return TR_NODES[id].clone();
   return null;
 }
@@ -228,23 +264,26 @@ export function targetPos(id: string, comps: ComponentDef[]): THREE.Vector3 | nu
     const c = comps.find((x) => x.id === id.slice(5));
     if (!c) return null;
     if (c.kind === 'IC') {
-      const a = nodePos(icPin(c, 1))!, b = nodePos(icPin(c, 8))!;
-      return a.add(b).multiplyScalar(0.5).setY(c.socket ? 0.45 : 0.3);
+      const n = icPins(c.part);
+      const a = nodePos(icPin(c, 1))!, b = nodePos(icPin(c, n / 2 + 1))!;
+      return a.add(b).multiplyScalar(0.5).setY(c.socket ? TR.size[1] + 0.15 : 0.3);
     }
     const ls = 'a' in c ? [c.a, c.b] : c.kind === 'Q' ? [c.e, c.c] : [c.s, c.d];
     const a = nodePos(ls[0])!, b = nodePos(ls[1])!;
     return a.add(b).multiplyScalar(0.5).setY(0.3);
   }
   if (id.startsWith('tr.swbtn')) return SWITCH_POS(Number(id.slice(8)));
-  if (id === 'dmm.dial') return DMM_DIAL.clone();
+  if (id === 'tr.pulsebtn') return PULSE_BTN.clone();
+  if (id.startsWith('tr.ledlamp')) return LED_POS(Number(id.slice(10)));
+  if (id === 'dmm.dial') return DMM_DIAL.clone().add(INST_OFF.dmm);
   for (const s of [SCOPE, FG, RPS]) {
     const c = s.controls.find((x) => x.id === id);
-    if (c) return ctlLocal(s, c, 0.06).applyMatrix4(instMatrix(s));
+    if (c) return ctlLocal(s, c, 0.06).applyMatrix4(instMatrix(s)).add(INST_OFF[s.id]);
   }
   return null;
 }
 
-export function nodeLabel(id: string): string {
+export function nodeLabel(id: string, comps?: ComponentDef[]): string {
   if (id.startsWith('bb:')) {
     const [, c, r] = id.split(':');
     return `Breadboard ${c}${r}`;
@@ -254,14 +293,28 @@ export function nodeLabel(id: string): string {
     return `${k[0] === 'T' ? 'Top' : 'Bottom'} rail ${k[1] === '+' ? '+ (red)' : '− (blue)'}`;
   }
   if (CLIPS[id]) return CLIPS[id].label;
-  const m: Record<string, string> = { 'tr.5v': 'Trainer +5 V', 'tr.gnd': 'Trainer GND' };
+  const m: Record<string, string> = {
+    'tr.5v': 'Trainer +5 V',
+    'tr.5v.2': 'Trainer +5 V',
+    'tr.gnd': 'Trainer GND',
+    'tr.gnd.2': 'Trainer GND',
+    'tr.clk1': 'Clock output 1 Hz',
+    'tr.clk10': 'Clock output 10 Hz',
+    'tr.clk100': 'Clock output 100 Hz',
+    'tr.clk1k': 'Clock output 1 kHz',
+    'tr.pls': 'Pulser P (HIGH while the button is pressed)',
+    'tr.plsn': 'Pulser P̅ (LOW while the button is pressed)',
+    'tr.pulsebtn': 'Pulser push-button',
+  };
   if (m[id]) return m[id];
   if (id.startsWith('tr.sw')) return `Logic switch S${id.slice(5)} output`;
   if (id.startsWith('tr.led')) return `Logic indicator L${id.slice(6)} input`;
   if (id.startsWith('tr.bcd')) return `7-segment BCD input ${'ABCD'[Number(id.slice(6)) - 1]}`;
   if (id.startsWith('zif:')) {
     const [, sk, p] = id.split(':');
-    return `IC socket ${sk} pin ${p}${p === '14' ? ' (VCC)' : p === '7' ? ' (GND)' : ''}`;
+    const info = comps ? zifPinInfo(id, comps) : null;
+    if (info) return info.pin ? `IC ${sk} (${info.ic.part}) pin ${info.pin} · ${info.name}` : `IC ${sk} socket pin ${p} · ${info.name}`;
+    return `IC socket ${sk} pin ${p}`;
   }
   return id;
 }

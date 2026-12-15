@@ -1,13 +1,19 @@
 import { useState } from 'react';
+import { setOrbit } from '../lab/drag';
 import { useLab } from '../lab/store';
 import { drag } from '../lab/drag';
-import { IC_GATES, IC_NAME, nodeLabel } from '../lab/layout';
+import { IC_NAME, nodeLabel, icPins } from '../lab/layout';
+import { IC_MODELS, IC_PARTS } from '../lab/sim/ics';
+import { labOf } from '../lab/store';
 import { eng } from '../lab/sim/calcs';
 import type { ICPart, Passive, ViewName, DiodePart, ComponentDef } from '../lab/types';
 import { DIODES, BJTS, MOSFETS } from '../lab/sim/spice';
 import { LEAD_NAMES, leads } from '../lab/parts';
 
-const VIEWS: [ViewName, string][] = [['bench', 'Whole bench'], ['scope', 'Oscilloscope'], ['fg', 'Function generator'], ['dmm', 'Multimeter'], ['breadboard', 'Breadboard'], ['trainer', 'Digital trainer'], ['rps', 'Power supply']];
+const VIEWS_BY_LAB: Record<'aec' | 'dsd', [ViewName, string][]> = {
+  aec: [['bench', 'Whole bench'], ['scope', 'Oscilloscope'], ['fg', 'Function generator'], ['dmm', 'Multimeter'], ['breadboard', 'Breadboard'], ['rps', 'Power supply']],
+  dsd: [['trainer', 'Whole trainer'], ['kit', 'IC sockets (top view)']],
+};
 import type { Placing } from '../lab/placement';
 
 // ── part icons (drawn like the Tinkercad component tiles) ────
@@ -94,7 +100,8 @@ const Icon = {
   ),
 };
 
-type Cat = 'Basic' | 'Semiconductors' | 'Digital ICs';
+type Cat = 'Basic' | 'Semiconductors' | 'Gates' | 'Combinational' | 'Sequential';
+const LAB_CATS: Record<'aec' | 'dsd', Cat[]> = { aec: ['Basic', 'Semiconductors'], dsd: ['Gates', 'Combinational', 'Sequential'] };
 type Tile = { key: string; label: string; sub: string; icon: keyof typeof Icon; cat: Cat; placing: Placing };
 const TILES: Tile[] = [
   { key: 'R', label: 'Resistor', sub: '1 kΩ', icon: 'R', cat: 'Basic', placing: { kind: 'R', value: 1000, orient: 'h' } },
@@ -108,7 +115,7 @@ const TILES: Tile[] = [
   { key: 'QP', label: 'PNP transistor', sub: 'SK100', icon: 'Q', cat: 'Semiconductors', placing: { kind: 'Q', part: 'SK100', orient: 'h' } },
   { key: 'M', label: 'n-MOSFET', sub: 'enhancement', icon: 'M', cat: 'Semiconductors', placing: { kind: 'M', part: 'NMOS', orient: 'h' } },
   { key: 'X', label: 'Crystal', sub: '1 MHz', icon: 'X', cat: 'Semiconductors', placing: { kind: 'X', value: 1e6, orient: 'h' } },
-  ...(['7400', '7402', '7404', '7408', '7432', '7486'] as ICPart[]).map((part) => ({ key: part, label: part, sub: IC_NAME[part].replace('Quad 2-input ', '').replace('Hex ', ''), icon: 'IC' as const, cat: 'Digital ICs' as const, placing: { kind: 'IC' as const, part, orient: 'h' as const } })),
+  ...IC_PARTS.map((part) => ({ key: part, label: `74LS${part.slice(2)}`, sub: `${IC_MODELS[part].name} · ${IC_MODELS[part].pins}-pin`, icon: 'IC' as const, cat: IC_MODELS[part].family as Cat, placing: { kind: 'IC' as const, part, orient: 'h' as const } })),
 ];
 
 /** Tinkercad-style "Components" panel: drag a tile onto the bench (or click it, then click a hole) */
@@ -126,7 +133,9 @@ export function ComponentsPanel() {
         </button>
       </aside>
     );
-  const tiles = TILES.filter((t) => (cat === 'All' || t.cat === cat) && `${t.label} ${t.sub}`.toLowerCase().includes(q.toLowerCase()));
+  const lab = useLab((s) => labOf(s.exp));
+  const cats = LAB_CATS[lab];
+  const tiles = TILES.filter((t) => cats.includes(t.cat) && (cat === 'All' || t.cat === cat) && `${t.label} ${t.sub} ${t.key}`.toLowerCase().includes(q.toLowerCase()));
   return (
     <aside className="side right" aria-label="Components">
       <div className="row between">
@@ -137,10 +146,9 @@ export function ComponentsPanel() {
       </div>
       <select value={cat} onChange={(e) => setCat(e.target.value as any)} aria-label="Component category">
         <option>All</option>
-        <option>Basic</option>
-        <option>Semiconductors</option>
-        <option>Digital ICs</option>
+        {cats.map((c) => <option key={c}>{c}</option>)}
       </select>
+      {lab === 'dsd' && <p className="muted small">Drag an IC onto a ZIF socket on the trainer (or click it, then click any pin of a socket).</p>}
       <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search components" />
       <div className="tiles">
         {tiles.map((t) => (
@@ -154,7 +162,7 @@ export function ComponentsPanel() {
               drag.moved = false;
               useLab.getState().startPlacing({ ...t.placing, dragging: true });
             }}
-            title={`Drag ${t.label} onto the breadboard`}
+            title={lab === 'dsd' ? `Drag ${t.label} onto a trainer IC socket` : `Drag ${t.label} onto the breadboard`}
           >
             {Icon[t.icon]}
             <b>{t.label}</b>
@@ -234,11 +242,21 @@ export function Inspector() {
               {(Object.keys(IC_NAME) as ICPart[]).map((p) => <option key={p} value={p}>{p} · {IC_NAME[p]}</option>)}
             </select>
           </label>
-          <ul className="small pinout">
-            <li>VCC = pin 14, GND = pin 7</li>
-            {IC_GATES[c.part].gates.map((g, i) => <li key={i}>Gate {i + 1}: {g.slice(0, -1).join(', ')} → {g[g.length - 1]}</li>)}
-          </ul>
-          <p className="muted small">{c.socket ? `In trainer IC socket ${c.socket} (notch up, pin 1 top-left).` : `On the breadboard, pin 1 at ${c.pin1!.split(':').slice(1).join('')} (notch left).`}</p>
+          <p className="small"><b>{IC_MODELS[c.part].name}</b> · VCC = pin {IC_MODELS[c.part].vcc}, GND = pin {IC_MODELS[c.part].gnd}</p>
+          <table className="pin-table small">
+            <tbody>
+              {Array.from({ length: icPins(c.part) / 2 }, (_, i) => {
+                const n = icPins(c.part), m = IC_MODELS[c.part];
+                return (
+                  <tr key={i}>
+                    <td className="pn">{i + 1}</td><td>{m.pinNames[i]}</td>
+                    <td className="pn">{n - i}</td><td>{m.pinNames[n - 1 - i]}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <p className="muted small">{c.socket ? `In trainer socket IC ${c.socket}, pin 1 at the lever end.${icPins(c.part) === 14 ? ' A 14-pin IC uses socket pins 1–7 and 10–16 (pins 8–14 of the IC).' : ''}` : `On the breadboard, pin 1 at ${c.pin1!.split(':').slice(1).join('')} (notch left).`}</p>
         </>
       ) : c.kind === 'D' ? (
         <>
@@ -306,17 +324,32 @@ export function Toolbar() {
         ))}
       </div>
       <span className="sep" />
-      <select className="view-sel" value={s.view.name} onChange={(e) => s.goView(e.target.value as ViewName)} aria-label="Camera view" title="Camera view">
-        {VIEWS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      <select className="view-sel" value={labOf(s.exp) === 'dsd' && s.view.name !== 'kit' ? 'trainer' : s.view.name} onChange={(e) => s.goView(e.target.value as ViewName)} aria-label="Camera view" title="Camera view">
+        {VIEWS_BY_LAB[labOf(s.exp)].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>
       <button className={`tb wide ${s.showVolts ? 'on' : ''}`} onClick={() => s.set({ showVolts: !s.showVolts })} aria-pressed={s.showVolts} title="Colour wires by voltage / logic level">
         <svg viewBox="0 0 24 24" aria-hidden><path d="M13 2L4 14h7l-1 8 9-12h-7z" fill="currentColor" /></svg>
         <span>Voltages</span>
       </button>
+      <button
+        className={`tb wide ${s.locked ? 'on' : ''}`}
+        onClick={() => {
+          setOrbit(s.locked);
+          s.set({ locked: !s.locked });
+        }}
+        aria-pressed={s.locked}
+        title="Lock the view: the camera, instruments and parts stay still while you wire (L)"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden>
+          {s.locked ? <path d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V7a3 3 0 0 0-6 0z" fill="currentColor" /> : <path d="M9 10V7a3 3 0 0 1 5.8-1.1l1.9-.7A5 5 0 0 0 7 7v3H6a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1z" fill="currentColor" />}
+        </svg>
+        <span>{s.locked ? 'Locked' : 'Lock'}</span>
+      </button>
       <details className="more">
         <summary className="tb" aria-label="More" title="More">⋯</summary>
         <div className="menu">
           <button onClick={s.clearWires} disabled={!s.wires.length}>Clear all wires</button>
+          <button onClick={() => { for (const k of Object.keys(s.instOff)) s.setInstOff(k, 0, 0); }} disabled={!Object.values(s.instOff).some(([x, z]) => x || z)}>Put instruments back</button>
           <button onClick={s.applySolution}>Show solution (answer key)</button>
           <label><input type="checkbox" checked={s.autoFocus} onChange={(e) => s.set({ autoFocus: e.target.checked })} /> Fly to each step</label>
         </div>

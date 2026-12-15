@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { ComponentDef, Condition, ExperimentDef, FGState, Observation, RPSState, ScopeState, ViewName, Wire } from './types';
 import { BUILTIN } from './experiments';
-import { FG_RANGES, TDIV, VDIV, DMM_MODES, type DmmMode } from './layout';
+import { FG_RANGES, TDIV, VDIV, DMM_MODES, INST_OFF, type DmmMode, type InstKey } from './layout';
 import { planPlacement, nextId, placingFor, idPrefix, type Placing } from './placement';
 import { drag } from './drag';
 import { buildNets, Nets } from './sim/netlist';
@@ -9,7 +9,7 @@ import { AnalogModel, fgFreq, fgVpp, mag, arg, sigStats } from './sim/analog';
 import { SpiceModel, needsSpice, type Model } from './sim/bench';
 import { measure, MEASURE_LABEL, fmtMeasure } from './measure';
 import { leads } from './parts';
-import { evalDigital, type DigitalResult } from './sim/digital';
+import { logic, N_SWITCHES, type DigitalResult } from './sim/logic';
 
 export const DEFAULT_FG: FGState = { power: true, waveform: 'sine', rangeIdx: 3, vernier: 0.413, amp: 0.2, offset: 0, duty: 0.5, atten: 0, menu: 0 };
 export const DEFAULT_RPS: RPSState = { on: true, a: 0, b: 0 };
@@ -95,11 +95,24 @@ type S = {
   applySolution: () => void;
   setCompValue: (id: string, v: number) => void;
   control: (id: string, delta: number) => void;
+  /** set a knob to a position 0–1 along its travel */
+  setKnobNorm: (id: string, t: number) => void;
+  /** knob whose on-screen control panel is open */
+  knob: string | null;
+  /** view lock: no camera orbit/zoom, no moving instruments or parts */
+  locked: boolean;
+  instOff: Record<string, [number, number]>;
+  setInstOff: (k: string, x: number, z: number) => void;
   setFG: (p: Partial<FGState>) => void;
   setScope: (p: Partial<ScopeState>) => void;
   setRPS: (p: Partial<RPSState>) => void;
   setCh: (ch: 1 | 2, p: Partial<ScopeState['ch1']>) => void;
   toggleSwitch: (i: number) => void;
+  pulse: boolean;
+  setPulse: (on: boolean) => void;
+  logicSeq: number;
+  /** switch between the AEC bench and the DSD trainer */
+  switchLab: (lab: 'aec' | 'dsd') => void;
   setStep: (i: number) => void;
   markManual: (id: string) => void;
   record: () => void;
@@ -124,7 +137,9 @@ export const useLab = create<S>((set, get) => ({
   fg: { ...DEFAULT_FG, ...BUILTIN[0].initial?.fg },
   scope: { ...DEFAULT_SCOPE, ...BUILTIN[0].initial?.scope },
   rps: { ...DEFAULT_RPS, ...BUILTIN[0].initial?.rps },
-  switches: Array(8).fill(false),
+  switches: Array(N_SWITCHES).fill(false),
+  pulse: false,
+  logicSeq: 0,
   stepIdx: 0,
   manualDone: {},
   observations: [],
@@ -149,6 +164,9 @@ export const useLab = create<S>((set, get) => ({
   completedFor: null,
   speak: false,
   showVolts: false,
+  knob: null,
+  locked: false,
+  instOff: {},
   past: [],
   future: [],
 
@@ -226,7 +244,9 @@ export const useLab = create<S>((set, get) => ({
       fg: { ...DEFAULT_FG, ...e.initial?.fg },
       scope: { ...DEFAULT_SCOPE, ...e.initial?.scope },
       rps: { ...DEFAULT_RPS, ...e.initial?.rps },
-      switches: Array(8).fill(false),
+      switches: Array(N_SWITCHES).fill(false),
+  pulse: false,
+  logicSeq: 0,
       stepIdx: 0,
       manualDone: {},
       observations: [],
@@ -322,11 +342,49 @@ export const useLab = create<S>((set, get) => ({
       case 'scope.knob.tbvar': return showToast('TB Var is locked at CAL so Time/Div readings stay calibrated.');
     }
   },
+  setKnobNorm: (id, t0) => {
+    const t = clamp(t0, 0, 1);
+    const { fg, scope, setFG, setScope, setCh, setRPS, showToast } = get();
+    const idx = (n: number) => Math.round(t * (n - 1));
+    switch (id) {
+      case 'scope.knob.ch1': return setCh(1, { vdivIdx: idx(VDIV.length) });
+      case 'scope.knob.ch2': return setCh(2, { vdivIdx: idx(VDIV.length) });
+      case 'scope.knob.timediv': return setScope({ timeIdx: idx(TDIV.length) });
+      case 'scope.knob.yshift1': return setCh(1, { yshift: Math.round((t * 8 - 4) * 10) / 10 });
+      case 'scope.knob.yshift2': return setCh(2, { yshift: Math.round((t * 8 - 4) * 10) / 10 });
+      case 'scope.knob.level': return setScope({ level: t * 2 - 1, autoLevel: false });
+      case 'scope.knob.xshift': return setScope({ xshift: Math.round((t * 10 - 5) * 10) / 10 });
+      case 'scope.knob.intensity': return setScope({ intensity: clamp(t, 0.1, 1) });
+      case 'scope.knob.focus': return setScope({ focus: t });
+      case 'scope.knob.tbvar': return showToast('TB Var is locked at CAL so Time/Div readings stay calibrated.');
+      case 'fg.knob.freq': return setFG({ vernier: 0.033 * Math.pow(1 / 0.033, t) });
+      case 'fg.knob.amp': return setFG({ amp: t });
+      case 'fg.knob.offset': return setFG({ offset: Math.round((t * 2 - 1) * 100) / 100 });
+      case 'fg.knob.duty': return setFG({ duty: 0.1 + 0.8 * t });
+      case 'rps.knob.a': return setRPS({ a: Math.round(t * 300) / 10 });
+      case 'rps.knob.b': return setRPS({ b: Math.round(t * 300) / 10 });
+    }
+    void fg;
+    void scope;
+  },
+  setInstOff: (k, x, z) => {
+    INST_OFF[k as InstKey]?.set(x, 0, z);
+    set((s) => ({ instOff: { ...s.instOff, [k]: [x, z] } }));
+  },
   setFG: (p) => set((s) => ({ fg: { ...s.fg, ...p } })),
   setScope: (p) => set((s) => ({ scope: { ...s.scope, ...p } })),
   setRPS: (p) => set((s) => ({ rps: { ...s.rps, ...p } })),
   setCh: (ch, p) => set((s) => ({ scope: { ...s.scope, [ch === 1 ? 'ch1' : 'ch2']: { ...s.scope[ch === 1 ? 'ch1' : 'ch2'], ...p } } })),
   toggleSwitch: (i) => set((s) => ({ switches: s.switches.map((v, k) => (k === i ? !v : v)) })),
+  setPulse: (on) => {
+    logic.setPulse(on);
+    set({ pulse: on });
+  },
+  switchLab: (lab) => {
+    if (labOf(get().exp) === lab) return;
+    const first = BUILTIN.find((e) => labOf(e) === lab);
+    if (first) get().loadExperiment(first);
+  },
   setStep: (i) => set((s) => ({ stepIdx: clamp(i, 0, s.exp.steps.length - 1) })),
   markManual: (id) => set((s) => ({ manualDone: { ...s.manualDone, [id]: true } })),
   record: () => {
@@ -379,14 +437,26 @@ export function boardWires(e: ExperimentDef): Wire[] {
 
 // ── derived values ───────────────────────────────────────────
 type Snap = Pick<S, 'wires' | 'comps' | 'fg' | 'scope' | 'switches' | 'exp' | 'rps'> & { dmmMode?: DmmMode };
-let memo: { key: string; nets: Nets; model: Model; digital: DigitalResult | null } | null = null;
+let memo: { key: string; nets: Nets; model: Model; readonly digital: DigitalResult | null } | null = null;
+
+export const labOf = (e: ExperimentDef): 'aec' | 'dsd' => e.lab ?? (e.category === 'Digital' ? 'dsd' : 'aec');
+// re-render the UI (at most ~8× a second) when the clocked logic changes something visible
+let lastPublish = 0;
+logic.onChange = () => {
+  const now = performance.now();
+  if (now - lastPublish < 120) return;
+  lastPublish = now;
+  useLab.setState((s) => ({ logicSeq: s.logicSeq + 1 }));
+};
 export function sim(s: Snap) {
   const key = JSON.stringify([s.wires, s.comps, s.fg, s.switches, s.rps]);
   if (memo?.key === key) return memo;
   const nets = buildNets(s.wires, s.comps);
   const model: Model = needsSpice(s.comps, s.wires) ? new SpiceModel(nets, s.comps, s.fg, s.rps, { osc: !!s.exp.analysis?.osc || s.exp.id.startsWith('sandbox') }) : new AnalogModel(nets, s.comps, s.fg);
-  const digital = s.comps.some((c) => c.kind === 'IC') || s.wires.some((w) => w.a.startsWith('tr.') || w.b.startsWith('tr.')) ? evalDigital(nets, s.comps, s.switches) : null;
-  memo = { key, nets, model, digital };
+  const hasDigital = s.comps.some((c) => c.kind === 'IC') || s.wires.some((w) => /^(tr\.|zif:)/.test(w.a) || /^(tr\.|zif:)/.test(w.b));
+  logic.configure(nets, s.comps, s.wires, s.switches);
+  // the trainer is clocked, so its result is read live from the running logic simulator
+  memo = { key, nets, model, get digital(): DigitalResult | null { return hasDigital ? logic.result : null; } };
   return memo;
 }
 

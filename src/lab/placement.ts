@@ -1,3 +1,4 @@
+import { icPins } from './layout';
 import type { BjtPart, ComponentDef, DiodePart, ICPart, MosPart } from './types';
 import { ROWS, railCol } from './layout';
 
@@ -34,7 +35,7 @@ export function planPlacement(p: Placing, node: string | null, comps: ComponentD
       return { kind: 'IC', part: p.part as ICPart, socket: s };
     }
     if (node.startsWith('bb:')) {
-      const c = Math.min(Number(node.split(':')[1]), 24);
+      const c = Math.min(Number(node.split(':')[1]), 31 - icPins(p.part as ICPart) / 2);
       return { kind: 'IC', part: p.part as ICPart, pin1: `bb:${c}:f` };
     }
     return null;
